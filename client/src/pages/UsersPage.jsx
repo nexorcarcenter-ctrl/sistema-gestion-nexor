@@ -244,6 +244,57 @@ function SetPinDialog({ open, onClose, user, onSave, saving, error }) {
   );
 }
 
+// "hace 5 min", "hoy 11:21", "ayer 18:03", "12/10 09:15"
+function cuando(fecha) {
+  if (!fecha) return null;
+  const d = new Date(fecha);
+  const min = Math.round((Date.now() - d.getTime()) / 60000);
+  const hora = d.toLocaleTimeString("es-UY", { hour: "2-digit", minute: "2-digit" });
+  if (min < 1) return "recién";
+  if (min < 60) return `hace ${min} min`;
+  const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const ayer = new Date(hoy.getTime() - 86400000);
+  if (d >= hoy) return `hoy ${hora}`;
+  if (d >= ayer) return `ayer ${hora}`;
+  return `${d.toLocaleDateString("es-UY", { day: "2-digit", month: "2-digit", year: d.getFullYear() === hoy.getFullYear() ? undefined : "2-digit" })} ${hora}`;
+}
+
+// Navegador y sistema, en corto: "Chrome · Windows"
+function dispositivo(ua = "") {
+  const nav = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Navegador";
+  const so = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iPhone" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return [nav, so].filter(Boolean).join(" · ");
+}
+
+function HistorialIngresos({ user, onClose }) {
+  const [ingresos, setIngresos] = useState(null);
+  useEffect(() => {
+    if (!user) return;
+    setIngresos(null);
+    User.logins(user.id).then(setIngresos).catch(() => setIngresos([]));
+  }, [user]);
+  return (
+    <Dialog open={!!user} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader><DialogTitle>Ingresos — {user?.fullName || user?.username}</DialogTitle></DialogHeader>
+        {ingresos === null ? <p className="text-sm text-slate-400 py-6 text-center">Cargando…</p> : ingresos.length === 0 ? (
+          <p className="text-sm text-slate-400 py-6 text-center">Todavía no hay ingresos registrados</p>
+        ) : (
+          <div className="divide-y max-h-80 overflow-y-auto">
+            {ingresos.map((x, i) => (
+              <div key={i} className="flex items-center justify-between py-2 text-sm">
+                <span className="text-slate-700">{new Date(x.logged_at).toLocaleString("es-UY", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                <span className="text-xs text-slate-400">{dispositivo(x.user_agent)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        <p className="text-[11px] text-slate-400">Muestra los últimos 30 ingresos con usuario y contraseña.</p>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -251,6 +302,7 @@ export default function UsersPage() {
   const [editUser, setEditUser] = useState(null);
   const [resetUser, setResetUser] = useState(null);
   const [pinUser, setPinUser] = useState(null);
+  const [historial, setHistorial] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -383,6 +435,15 @@ export default function UsersPage() {
             <div className="flex items-center gap-2 mt-2 text-xs text-slate-500">
               <span>{u.cargo || "Sin cargo"}</span>
             </div>
+            <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs">
+              <span className={u.lastSeenAt ? "text-slate-600" : "text-slate-400"}>
+                Último uso: <b className="font-medium">{cuando(u.lastSeenAt) || "sin registro"}</b>
+              </span>
+              {u.lastLoginAt && (
+                <span className="text-slate-400">· último ingreso {cuando(u.lastLoginAt)} · {u.loginCount} ingreso{u.loginCount === 1 ? "" : "s"}</span>
+              )}
+              <button onClick={() => setHistorial(u)} className="text-[#E8461E] hover:underline">Ingresos</button>
+            </div>
             {u.role !== "admin" && (
               <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-slate-100">
                 <button
@@ -429,6 +490,7 @@ export default function UsersPage() {
       <EditUserDialog open={!!editUser} onClose={() => setEditUser(null)} user={editUser} onSave={handleEdit} saving={saving} error={error} />
       <ResetPasswordDialog open={!!resetUser} onClose={() => setResetUser(null)} user={resetUser} onSave={handleResetPassword} saving={saving} error={error} />
       <SetPinDialog open={!!pinUser} onClose={() => setPinUser(null)} user={pinUser} onSave={handleSetPin} saving={saving} error={error} />
+      <HistorialIngresos user={historial} onClose={() => setHistorial(null)} />
     </div>
   );
 }

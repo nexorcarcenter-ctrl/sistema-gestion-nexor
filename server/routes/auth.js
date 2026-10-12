@@ -23,6 +23,21 @@ router.post("/login", async (req, res) => {
     if (user.is_active === false) return res.status(403).json({ error: "Usuario desactivado. Contactá al administrador." });
 
     const token = jwt.sign({ id: user.id, username: user.username, role: user.role }, process.env.JWT_SECRET, { expiresIn: "30d" });
+
+    // Registro del ingreso. Si falla, el login sigue: no saber cuando entro
+    // alguien es mejor que no dejarlo entrar.
+    try {
+      await pool.query(
+        "UPDATE users SET last_login_at = NOW(), last_seen_at = NOW(), login_count = COALESCE(login_count, 0) + 1 WHERE id = $1",
+        [user.id]
+      );
+      await pool.query(
+        "INSERT INTO user_logins (user_id, username, ip, user_agent) VALUES ($1, $2, $3, $4)",
+        [String(user.id), user.username, (req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim(), (req.headers["user-agent"] || "").slice(0, 300)]
+      );
+    } catch (err) {
+      console.error("No se pudo registrar el ingreso:", err.message);
+    }
     res.json({ token, user: { id: user.id, username: user.username, fullName: user.full_name, cargo: user.cargo, role: user.role } });
   } catch (err) {
     console.error(err);
@@ -68,12 +83,26 @@ function requireAdmin(req, res, next) {
 router.get("/users", authMiddleware, requireAdmin, async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, username, full_name, cargo, role, is_active, created_at FROM users ORDER BY created_at ASC"
+      "SELECT id, username, full_name, cargo, role, is_active, created_at, last_login_at, last_seen_at, login_count FROM users ORDER BY created_at ASC"
     );
     res.json(result.rows.map(u => ({
       id: u.id, username: u.username, fullName: u.full_name,
-      cargo: u.cargo, role: u.role, isActive: u.is_active !== false, createdAt: u.created_at
+      cargo: u.cargo, role: u.role, isActive: u.is_active !== false, createdAt: u.created_at,
+      lastLoginAt: u.last_login_at, lastSeenAt: u.last_seen_at, loginCount: Number(u.login_count) || 0,
     })));
+  } catch (err) {
+    res.status(500).json({ error: "Error del servidor" });
+  }
+});
+
+// Ultimos ingresos de un usuario
+router.get("/users/:id/logins", authMiddleware, requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT logged_at, ip, user_agent FROM user_logins WHERE user_id = $1 ORDER BY logged_at DESC LIMIT 30",
+      [String(req.params.id)]
+    );
+    res.json(rows);
   } catch (err) {
     res.status(500).json({ error: "Error del servidor" });
   }

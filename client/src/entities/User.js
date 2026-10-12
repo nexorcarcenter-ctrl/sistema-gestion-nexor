@@ -60,6 +60,11 @@ const User = {
     return apiFetch(`${API_BASE}/users`);
   },
 
+  // Últimos ingresos de un usuario (fecha, IP y navegador)
+  async logins(id) {
+    return apiFetch(`${API_BASE}/users/${id}/logins`);
+  },
+
   async create(username, password, fullName, cargo, role) {
     return apiFetch(`${API_BASE}/users`, {
       method: "POST",
