@@ -36,7 +36,7 @@ function getTable(entity) {
 // Antes de cualquier operacion: hay tablas que no todos pueden ni mirar.
 router.use("/:entity", (req, res, next) => {
   const table = getTable(req.params.entity);
-  if (table && !permisos.puedeAcceder(req.user?.role, table)) {
+  if (table && !permisos.puedeAcceder(req.user, table)) {
     return res.status(403).json({ error: "No tenés permisos para acceder a esta información" });
   }
   next();

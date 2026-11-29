@@ -77,11 +77,11 @@ function UserFormDialog({ open, onClose, onSave, saving, error }) {
 }
 
 function EditUserDialog({ open, onClose, user, onSave, saving, error }) {
-  const [form, setForm] = useState({ fullName: "", username: "", cargo: "", role: "user" });
+  const [form, setForm] = useState({ fullName: "", username: "", cargo: "", role: "user", comprasOcultas: false });
   const update = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
   useEffect(() => {
-    if (user) setForm({ fullName: user.fullName || "", username: user.username || "", cargo: user.cargo || "otro", role: user.role || "user" });
+    if (user) setForm({ fullName: user.fullName || "", username: user.username || "", cargo: user.cargo || "otro", role: user.role || "user", comprasOcultas: user.comprasOcultas === true });
   }, [user]);
 
   return (
@@ -123,6 +123,20 @@ function EditUserDialog({ open, onClose, user, onSave, saving, error }) {
               <option value="admin">Admin</option>
             </select>
           </div>
+          {form.role === "gerente" && (
+            <label className="flex items-start gap-2.5 text-sm text-slate-700 bg-slate-50 rounded-lg px-3 py-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 accent-[#E8461E]"
+                checked={form.comprasOcultas}
+                onChange={e => update("comprasOcultas", e.target.checked)}
+              />
+              <span>
+                Compras y Proveedores en "Próximamente"
+                <span className="block text-xs text-slate-500">Sigue siendo gerente para todo lo demás, pero no puede entrar a esas secciones.</span>
+              </span>
+            </label>
+          )}
           {error && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</p>}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={onClose}>Cancelar</Button>
@@ -329,7 +343,7 @@ export default function UsersPage() {
   const handleEdit = async (form) => {
     setSaving(true); setError("");
     try {
-      await User.updateUser(editUser.id, { fullName: form.fullName, username: form.username, cargo: form.cargo, role: form.role, isActive: editUser.isActive });
+      await User.updateUser(editUser.id, { fullName: form.fullName, username: form.username, cargo: form.cargo, role: form.role, isActive: editUser.isActive, comprasOcultas: form.role === "gerente" && form.comprasOcultas });
       setEditUser(null);
       load();
     } catch (e) {
@@ -434,6 +448,9 @@ export default function UsersPage() {
             </div>
             <div className="flex items-center gap-2 mt-2 text-xs text-slate-500">
               <span>{u.cargo || "Sin cargo"}</span>
+              {u.role === "gerente" && u.comprasOcultas && (
+                <span className="text-[10px] bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full font-medium">Sin Compras ni Proveedores</span>
+              )}
             </div>
             <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1.5 text-xs">
               <span className={u.lastSeenAt ? "text-slate-600" : "text-slate-400"}>

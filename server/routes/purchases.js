@@ -16,7 +16,7 @@ const permisos = require("../permissions");
  */
 
 router.use((req, res, next) => {
-  if (!permisos.puede(req.user?.role, "gestionarCompras")) {
+  if (!permisos.puedeUsuario(req.user, "gestionarCompras")) {
     return res.status(403).json({ error: "No tenés permisos para gestionar compras" });
   }
   next();

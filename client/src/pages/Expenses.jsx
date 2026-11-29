@@ -4,7 +4,7 @@ import { Expense } from "@/entities/Expense";
 import { ExpenseCategory } from "@/entities/ExpenseCategory";
 import { PaymentMethod } from "@/entities/PaymentMethod";
 import User from "@/entities/User";
-import { puedeDarDeBaja, puede } from "@/permissions";
+import { puedeDarDeBaja, puedeUsuario } from "@/permissions";
 import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { Button } from "@/components/ui/button";
@@ -141,7 +141,7 @@ export default function Expenses() {
   });
 
   const puedeBorrar = puedeDarDeBaja(usuario?.role, "expenses");
-  const veCompras = puede(usuario?.role, "gestionarCompras");
+  const veCompras = puedeUsuario(usuario, "gestionarCompras");
 
   return (
     <div className="space-y-6">

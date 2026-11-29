@@ -28,6 +28,12 @@ export function puede(rol, accion) {
   return permisosDe(rol)[accion] === true;
 }
 
+// Como puede(), pero con las marcas de cada persona (recibe lo que devuelve User.me)
+export function puedeUsuario(usuario, accion) {
+  if (accion === "gestionarCompras" && usuario?.comprasOcultas) return false;
+  return puede(usuario?.role, accion);
+}
+
 export function puedeDarDeBaja(rol, tabla) {
   const p = permisosDe(rol);
   const lista = [p.archivar, p.eliminar];

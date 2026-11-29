@@ -43,7 +43,6 @@ const PERMISOS = {
     verReportes: true,
     verGastos: true,
     gestionarUsuarios: false,
-    // Compras y Proveedores estan a medio hacer: no se le muestran todavia
     verModulosEnConstruccion: false,
     // El gerente es quien registra compras, pagos y proveedores
     gestionarCompras: true,
@@ -76,9 +75,10 @@ const TABLAS_RESTRINGIDAS = {
   purchase_order_items: "gestionarCompras",
 };
 
-function puedeAcceder(rol, tabla) {
+// Recibe el usuario entero (req.user), no solo el rol
+function puedeAcceder(usuario, tabla) {
   const requiere = TABLAS_RESTRINGIDAS[tabla];
-  return !requiere || puede(rol, requiere);
+  return !requiere || puedeUsuario(usuario, requiere);
 }
 
 function permisosDe(rol) {
@@ -87,6 +87,15 @@ function permisosDe(rol) {
 
 function puede(rol, accion) {
   return permisosDe(rol)[accion] === true;
+}
+
+/**
+ * Como puede(), pero mirando tambien las marcas de cada persona: a un usuario
+ * con compras_ocultas se le niegan las compras aunque su rol las tenga.
+ */
+function puedeUsuario(usuario, accion) {
+  if (accion === "gestionarCompras" && usuario?.comprasOcultas) return false;
+  return puede(usuario?.role, accion);
 }
 
 function esArchivable(tabla) {
@@ -120,7 +129,7 @@ function rolValido(rol) {
 
 module.exports = {
   ROLES, ROL_POR_DEFECTO, ARCHIVABLES, TABLAS_RESTRINGIDAS,
-  puede, rolValido, puedeAcceder,
+  puede, puedeUsuario, rolValido, puedeAcceder,
   esArchivable, comoArchivar,
   puedeArchivar, puedeEliminar, puedeDarDeBaja,
 };

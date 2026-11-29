@@ -48,10 +48,10 @@ router.post("/login", async (req, res) => {
 // Me
 router.get("/me", authMiddleware, async (req, res) => {
   try {
-    const result = await pool.query("SELECT id, username, full_name, cargo, role FROM users WHERE id = $1", [req.user.id]);
+    const result = await pool.query("SELECT id, username, full_name, cargo, role, compras_ocultas FROM users WHERE id = $1", [req.user.id]);
     if (result.rows.length === 0) return res.status(404).json({ error: "Usuario no encontrado" });
     const u = result.rows[0];
-    res.json({ id: u.id, username: u.username, fullName: u.full_name, cargo: u.cargo, role: u.role });
+    res.json({ id: u.id, username: u.username, fullName: u.full_name, cargo: u.cargo, role: u.role, comprasOcultas: u.compras_ocultas === true });
   } catch (err) {
     res.status(500).json({ error: "Error del servidor" });
   }
@@ -83,12 +83,13 @@ function requireAdmin(req, res, next) {
 router.get("/users", authMiddleware, requireAdmin, async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT id, username, full_name, cargo, role, is_active, created_at, last_login_at, last_seen_at, login_count FROM users ORDER BY created_at ASC"
+      "SELECT id, username, full_name, cargo, role, is_active, created_at, last_login_at, last_seen_at, login_count, compras_ocultas FROM users ORDER BY created_at ASC"
     );
     res.json(result.rows.map(u => ({
       id: u.id, username: u.username, fullName: u.full_name,
       cargo: u.cargo, role: u.role, isActive: u.is_active !== false, createdAt: u.created_at,
       lastLoginAt: u.last_login_at, lastSeenAt: u.last_seen_at, loginCount: Number(u.login_count) || 0,
+      comprasOcultas: u.compras_ocultas === true,
     })));
   } catch (err) {
     res.status(500).json({ error: "Error del servidor" });
@@ -136,12 +137,17 @@ router.post("/users", authMiddleware, requireAdmin, async (req, res) => {
 // Actualizar usuario (nombre, cargo, username, activar/desactivar)
 router.put("/users/:id", authMiddleware, requireAdmin, async (req, res) => {
   try {
-    const { fullName, cargo, isActive, username, role } = req.body;
+    const { fullName, cargo, isActive, username, role, comprasOcultas } = req.body;
     const fields = ["full_name = $1", "cargo = $2", "is_active = $3", "updated_at = NOW()"];
     const values = [fullName, cargo, isActive !== false];
     if (role && permisos.rolValido(role)) {
       fields.push(`role = $${values.length + 1}`);
       values.push(role);
+    }
+    // Solo si viene: activar/desactivar manda el usuario sin esta marca
+    if (typeof comprasOcultas === "boolean") {
+      fields.push(`compras_ocultas = $${values.length + 1}`);
+      values.push(comprasOcultas);
     }
     if (username) {
       const dup = await pool.query("SELECT id FROM users WHERE username = $1 AND id != $2", [username.toLowerCase(), req.params.id]);

@@ -23,7 +23,8 @@ export default function Products() {
   const queryClient = useQueryClient();
   const [isAdmin, setIsAdmin] = useState(false);
   const [rol, setRol] = useState(null);
-  useEffect(() => { User.me().then(u => { setRol(u?.role); if (u?.role === "admin") setIsAdmin(true); }).catch(() => {}); }, []);
+  const [comprasOcultas, setComprasOcultas] = useState(false);
+  useEffect(() => { User.me().then(u => { setRol(u?.role); setComprasOcultas(u?.comprasOcultas === true); if (u?.role === "admin") setIsAdmin(true); }).catch(() => {}); }, []);
   const [search, setSearch] = useState(""); const [statusFilter, setStatusFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState(() => new URLSearchParams(window.location.search).get("category") || "all");
   const [showForm, setShowForm] = useState(false); const [editProduct, setEditProduct] = useState(null);
@@ -40,7 +41,7 @@ export default function Products() {
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: () => Category.filter({ is_active: true }, "sort_order", 50) });
   const { data: suppliers = [] } = useQuery({ queryKey: ["suppliers"], queryFn: () => Supplier.filter({ is_active: true }, "name", 100) });
   // Precios de compra por proveedor: solo para quien maneja compras
-  const veCompras = puede(rol, "gestionarCompras");
+  const veCompras = puede(rol, "gestionarCompras") && !comprasOcultas;
   const { data: precios = [] } = useQuery({ queryKey: ["purchase-prices"], queryFn: () => PurchaseOrder.precios(), enabled: veCompras });
   const { data: carBrands = [], refetch: refetchCarBrands } = useQuery({ queryKey: ["carBrands"], queryFn: () => CarBrand.list("name", 200) });
 

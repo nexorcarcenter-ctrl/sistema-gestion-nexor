@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import User from "@/entities/User";
-import { puede } from "@/permissions";
+import { puedeUsuario } from "@/permissions";
 import { Lock } from "lucide-react";
 
 /**
@@ -18,15 +18,24 @@ export default function ComingSoonGuard({
   mensaje = "Esta sección estará disponible pronto.",
 }) {
   const [habilitado, setHabilitado] = useState(null);
+  const [oculto, setOculto] = useState(false);
 
   useEffect(() => {
     User.me()
-      .then((u) => setHabilitado(puede(u?.role, permiso)))
+      .then((u) => {
+        setHabilitado(puedeUsuario(u, permiso));
+        // Se le ocultó a esta persona: para ella la sección todavía no existe
+        setOculto(permiso === "gestionarCompras" && u?.comprasOcultas === true);
+      })
       .catch(() => setHabilitado(false));
   }, [permiso]);
 
   if (habilitado === null) return null;
   if (habilitado) return children;
+
+  const cartel = oculto
+    ? { titulo: "Próximamente", mensaje: "Esta sección estará disponible pronto." }
+    : { titulo, mensaje };
 
   return (
     <div className="relative min-h-[70vh]">
@@ -38,8 +47,8 @@ export default function ComingSoonGuard({
           <div className="w-16 h-16 bg-[#0D0D0F] rounded-2xl flex items-center justify-center mx-auto mb-5">
             <Lock className="h-8 w-8 text-[#CCFF00]" />
           </div>
-          <h2 className="text-2xl font-bold text-slate-800 mb-2">{titulo}</h2>
-          <p className="text-slate-500 text-sm">{mensaje}</p>
+          <h2 className="text-2xl font-bold text-slate-800 mb-2">{cartel.titulo}</h2>
+          <p className="text-slate-500 text-sm">{cartel.mensaje}</p>
         </div>
       </div>
     </div>
