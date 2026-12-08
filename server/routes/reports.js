@@ -336,8 +336,47 @@ router.get("/top", async (req, res) => {
       ORDER BY monto DESC
     `, [from, to]);
 
+    // Compras por proveedor: lo comprado en el período (en pesos, con la
+    // cotización de cada compra) y lo que se le debe hoy, por moneda. Un
+    // proveedor con deuda aparece aunque no se le haya comprado en el período.
+    // Solo para quien puede ver compras.
+    let proveedores = [];
+    if (permisos.puedeUsuario(req.user, "gestionarCompras")) {
+      ({ rows: proveedores } = await pool.query(`
+        WITH comp AS (
+          SELECT supplier_id, MAX(supplier_name) AS nombre, COUNT(*) AS compras,
+                 SUM(COALESCE(total_uyu, total)) AS total
+          FROM purchase_orders
+          WHERE status = 'received' AND supplier_id IS NOT NULL
+            AND order_date >= $1::date AND order_date <= $2::date
+          GROUP BY supplier_id
+        ),
+        deu AS (
+          SELECT supplier_id, MAX(supplier_name) AS nombre,
+                 SUM(total - COALESCE(paid_amount, 0)) FILTER (WHERE COALESCE(currency, 'UYU') <> 'USD') AS debe_uyu,
+                 SUM(total - COALESCE(paid_amount, 0)) FILTER (WHERE currency = 'USD') AS debe_usd,
+                 BOOL_OR(due_date < CURRENT_DATE) AS vencida
+          FROM purchase_orders
+          WHERE status = 'received' AND payment_type = 'credito' AND payment_status <> 'paid' AND supplier_id IS NOT NULL
+          GROUP BY supplier_id
+        )
+        SELECT COALESCE(c.supplier_id, d.supplier_id) AS id,
+               COALESCE(s.name, c.nombre, d.nombre) AS nombre,
+               COALESCE(c.compras, 0) AS compras,
+               COALESCE(c.total, 0) AS total,
+               COALESCE(d.debe_uyu, 0) AS debe_uyu,
+               COALESCE(d.debe_usd, 0) AS debe_usd,
+               COALESCE(d.vencida, false) AS vencida
+        FROM comp c
+        FULL JOIN deu d ON d.supplier_id = c.supplier_id
+        LEFT JOIN suppliers s ON s.id::text = COALESCE(c.supplier_id, d.supplier_id)
+        ORDER BY total DESC, debe_uyu DESC, debe_usd DESC
+      `, [from, to]));
+    }
+
     const num = (r, ...ks) => ks.reduce((o, k) => ({ ...o, [k]: Number(r[k]) || 0 }), { ...r });
     res.json({
+      proveedores: proveedores.map((r) => num(r, "compras", "total", "debe_uyu", "debe_usd")),
       productos: productos.map((r) => num(r, "cantidad", "venta", "utilidad")),
       servicios: servicios.map((r) => num(r, "cantidad", "venta")),
       categorias: categorias.map((r) => num(r, "venta")),

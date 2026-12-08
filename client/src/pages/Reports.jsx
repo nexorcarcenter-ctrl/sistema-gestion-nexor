@@ -386,6 +386,61 @@ export default function Reports() {
             </Card>
           </div>
 
+          {/* Compras por proveedor: a quién se le compra y cuánto se le debe */}
+          {!!top?.proveedores?.length && (() => {
+            const totalComprado = top.proveedores.reduce((s2, x) => s2 + x.total, 0);
+            const usd = (v) => `US$${(Number(v) || 0).toLocaleString("es-UY", { maximumFractionDigits: 2 })}`;
+            return (
+              <Card className="border-0 shadow-sm">
+                <CardHeader className="flex flex-row items-baseline justify-between space-y-0">
+                  <CardTitle className="text-sm">Compras por proveedor</CardTitle>
+                  <span className="text-xs text-slate-500">Total del período: <b className="text-slate-800">{fmt(totalComprado)}</b></span>
+                </CardHeader>
+                <CardContent className="overflow-x-auto">
+                  <table className="w-full text-sm min-w-[520px]">
+                    <thead className="text-xs text-slate-500 uppercase border-b">
+                      <tr>
+                        <th className="text-left py-2 font-medium">Proveedor</th>
+                        <th className="text-center py-2 font-medium">Compras</th>
+                        <th className="text-right py-2 font-medium">Total comprado</th>
+                        <th className="text-left py-2 pl-4 font-medium w-40">% del total</th>
+                        <th className="text-right py-2 font-medium">Le debés hoy</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {top.proveedores.map((p) => {
+                        const porcentaje = totalComprado > 0 ? (p.total / totalComprado) * 100 : 0;
+                        const deuda = [p.debe_uyu > 0.009 && fmt(p.debe_uyu), p.debe_usd > 0.009 && usd(p.debe_usd)].filter(Boolean);
+                        return (
+                          <tr key={p.id} className="border-b last:border-0">
+                            <td className="py-2 font-medium text-slate-800">{p.nombre}</td>
+                            <td className="py-2 text-center text-slate-600">{p.compras || "—"}</td>
+                            <td className="py-2 text-right font-semibold">{p.total > 0 ? fmt(p.total) : <span className="text-slate-300 font-normal">—</span>}</td>
+                            <td className="py-2 pl-4">
+                              {p.total > 0 && (
+                                <div className="flex items-center gap-2">
+                                  <div className="h-1.5 flex-1 bg-slate-100 rounded-full overflow-hidden">
+                                    <div className="h-full rounded-full bg-violet-500" style={{ width: `${porcentaje}%` }} />
+                                  </div>
+                                  <span className="text-xs text-slate-500 w-9 text-right">{porcentaje.toFixed(0)}%</span>
+                                </div>
+                              )}
+                            </td>
+                            <td className={`py-2 text-right ${deuda.length ? (p.vencida ? "text-red-600 font-semibold" : "text-amber-700") : "text-slate-300"}`}>
+                              {deuda.length ? deuda.join(" + ") : "—"}
+                              {p.vencida && <p className="text-[10px] font-normal">hay vencidas</p>}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <p className="text-[11px] text-slate-400 mt-2">Las compras en dólares se suman en pesos con la cotización del día de cada compra. Lo que se debe es al día de hoy, sin importar el período.</p>
+                </CardContent>
+              </Card>
+            );
+          })()}
+
           {/* Gastos por categoría */}
           {!!top?.gastos?.length && (
             <Card className="border-0 shadow-sm">
