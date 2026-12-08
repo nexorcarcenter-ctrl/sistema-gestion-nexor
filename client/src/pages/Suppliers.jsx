@@ -90,7 +90,13 @@ export default function Suppliers() {
                     Se le debe {[deudaDe[supplier.id].UYU > 0 && fmtMoneda(Math.round(deudaDe[supplier.id].UYU), "UYU"), deudaDe[supplier.id].USD > 0 && fmtMoneda(deudaDe[supplier.id].USD, "USD")].filter(Boolean).join(" + ")}
                     {deudaDe[supplier.id].vencida && " · hay vencidas"}
                   </p>
-                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs shrink-0" onClick={(e) => { e.stopPropagation(); setPagando(supplier); }}>
+                  {/* Naranja lleno si hay algo vencido; si no, solo el borde: que el atrasado se note más */}
+                  <Button
+                    size="sm"
+                    variant={deudaDe[supplier.id].vencida ? "default" : "outline"}
+                    className={`h-7 px-2 text-xs shrink-0 ${deudaDe[supplier.id].vencida ? "bg-[#E8461E] hover:bg-[#c73a15] text-white" : "border-[#E8461E] text-[#E8461E] hover:bg-orange-50 hover:text-[#c73a15]"}`}
+                    onClick={(e) => { e.stopPropagation(); setPagando(supplier); }}
+                  >
                     <Wallet className="h-3.5 w-3.5 mr-1" />Pagar
                   </Button>
                 </div>
