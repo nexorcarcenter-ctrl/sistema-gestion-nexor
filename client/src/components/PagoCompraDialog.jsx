@@ -31,7 +31,8 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
     setError("");
     setMedios([{ method_id: "", amount: "" }]);
     setForm({
-      amount: String(saldo),
+      // Vacío a propósito: pagar todo con un clic sin mirar el monto ya pasó una vez
+      amount: "",
       payment_date: moment().format("YYYY-MM-DD"),
       exchange_rate: String(cotizacion?.venta || compra.exchange_rate || ""),
       notes: "",
@@ -75,7 +76,7 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
           <div>
             <Label>Monto a pagar ({moneda === "USD" ? "US$" : "$"})</Label>
             <Input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set("amount", e.target.value)} autoFocus />
-            <p className="text-[11px] text-slate-400 mt-1">Puede ser menos de lo que se debe: el resto queda pendiente</p>
+            <button type="button" onClick={() => set("amount", String(saldo))} className="text-[11px] text-[#E8461E] hover:underline mt-1">Pagar todo lo que se debe ({fmtMoneda(saldo, moneda)})</button>
           </div>
           <div>
             <Label>Fecha del pago</Label>
@@ -100,8 +101,8 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={enviar} disabled={pagar.isPending}>
-            {pagar.isPending ? "Registrando…" : `Registrar pago de ${fmtMoneda(monto, moneda)}`}
+          <Button className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={enviar} disabled={pagar.isPending || !(monto > 0)}>
+            {pagar.isPending ? "Registrando…" : monto > 0 ? `Registrar pago de ${fmtMoneda(monto, moneda)}` : "Registrar pago"}
           </Button>
         </div>
       </DialogContent>

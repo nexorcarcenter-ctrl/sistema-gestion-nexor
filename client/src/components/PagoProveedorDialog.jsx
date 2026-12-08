@@ -56,8 +56,9 @@ export default function PagoProveedorDialog({ proveedor, deudas = [], onClose, o
     const lista = deudas.filter((d) => (d.currency === "USD" ? "USD" : "UYU") === m);
     const total = redondear(lista.reduce((s, c) => s + c.saldo, 0));
     setMoneda(m);
-    setMonto(String(total));
-    setAsignado(repartir(lista, total));
+    // El monto arranca vacío: hay que escribir cuánto se paga
+    setMonto("");
+    setAsignado({});
     setMedios([{ method_id: "", amount: "" }]);
   };
 
@@ -138,7 +139,8 @@ export default function PagoProveedorDialog({ proveedor, deudas = [], onClose, o
             <Label>Monto a pagar ({moneda === "USD" ? "US$" : "$"})</Label>
             {manual
               ? <div className="h-10 flex items-center px-3 rounded-md bg-slate-50 text-sm font-medium">{fmtMoneda(total, moneda)}</div>
-              : <Input type="number" min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} autoFocus />}
+              : <Input type="number" min="0" step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0" autoFocus />}
+            {!manual && <button type="button" onClick={() => setMonto(String(deuda))} className="text-[11px] text-[#E8461E] hover:underline mt-1">Pagar todo ({fmtMoneda(deuda, moneda)})</button>}
           </div>
           <div>
             <Label>Fecha del pago</Label>
@@ -207,8 +209,8 @@ export default function PagoProveedorDialog({ proveedor, deudas = [], onClose, o
 
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="outline" onClick={onClose}>Cancelar</Button>
-          <Button className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={enviar} disabled={pagar.isPending}>
-            {pagar.isPending ? "Registrando…" : `Registrar pago de ${fmtMoneda(total, moneda)}`}
+          <Button className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={enviar} disabled={pagar.isPending || !(total > 0)}>
+            {pagar.isPending ? "Registrando…" : total > 0 ? `Registrar pago de ${fmtMoneda(total, moneda)}` : "Registrar pago"}
           </Button>
         </div>
       </DialogContent>
