@@ -1,4 +1,5 @@
 const router = require("express").Router();
+const { randomUUID } = require("crypto");
 const pool = require("../db");
 const permisos = require("../permissions");
 
@@ -69,13 +70,52 @@ function leerCompra(body) {
       tax_rate: iva,
       payment_type: tipoPago,
       credit_days: dias,
-      // Al credito la forma de pago se elige en cada pago, no en la compra
-      payment_method_id: tipoPago === "contado" ? (body.payment_method_id || null) : null,
+      // Al credito la forma de pago se elige en cada pago, no en la compra.
+      // De contado puede ser mas de un medio: [{ method_id, amount }]
+      medios: tipoPago === "contado" ? leerMediosDelBody(body) : [],
       invoice_number: (body.invoice_number || "").trim() || null,
       notes: (body.notes || "").trim() || null,
       items,
     },
   };
+}
+
+// Medios con los que sale un pago: [{ method_id, amount }]. Si viene un solo
+// medio sin monto (pantallas viejas, o "Sin especificar"), amount queda null
+// y se completa con el total del pago.
+function leerMediosDelBody(body) {
+  if (Array.isArray(body.pagos) && body.pagos.length) {
+    return body.pagos.map((p) => ({
+      method_id: p.method_id ? String(p.method_id) : null,
+      amount: p.amount === undefined || p.amount === null || p.amount === "" ? null : redondear(p.amount),
+    }));
+  }
+  return [{ method_id: body.payment_method_id ? String(body.payment_method_id) : null, amount: null }];
+}
+
+// Completa y valida los medios contra el total que tienen que cubrir.
+// Devuelve [{ metodo, amount }] con el metodo ya leido de la base.
+async function resolverMedios(client, medios, total) {
+  let lista = medios.length ? medios : [{ method_id: null, amount: null }];
+  if (lista.length === 1 && lista[0].amount === null) lista = [{ ...lista[0], amount: total }];
+  if (lista.some((m) => !(m.amount > 0))) fallar(400, "Cada medio de pago tiene que tener un monto mayor a cero");
+  const suma = redondear(lista.reduce((s, m) => s + m.amount, 0));
+  if (Math.abs(suma - total) > 0.009) fallar(400, `Los medios de pago suman ${suma} y tienen que sumar ${total}`);
+  const ids = [...new Set(lista.map((m) => m.method_id).filter(Boolean))];
+  const porId = {};
+  if (ids.length) {
+    const { rows } = await client.query("SELECT id, name FROM payment_methods WHERE id::text = ANY($1)", [ids]);
+    for (const r of rows) porId[String(r.id)] = r;
+    if (rows.length !== ids.length) fallar(400, "Algún medio de pago no existe");
+  }
+  return lista.map((m) => ({ metodo: m.method_id ? porId[m.method_id] : null, amount: m.amount }));
+}
+
+// Lo que se guarda en la compra como "forma de pago": un medio, o varios juntos
+function resumenMedios(medios) {
+  const nombres = [...new Set(medios.map((m) => m.metodo?.name || "Sin especificar"))];
+  if (nombres.length === 1) return { id: medios[0].metodo?.id || null, name: medios[0].metodo?.name || null };
+  return { id: null, name: nombres.join(" + ") };
 }
 
 // El numero se calcula con un lock para que dos compras simultaneas no
@@ -230,10 +270,10 @@ async function registrarPago(client, orden, pago, usuario) {
   const enPesos = redondear(pago.amount * pago.exchange_rate);
   const { rows: [p] } = await client.query(
     `INSERT INTO purchase_payments (purchase_order_id, payment_date, amount, currency, exchange_rate, amount_uyu,
-       payment_method_id, payment_method_name, notes, created_by, created_by_name)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+       payment_method_id, payment_method_name, notes, payment_group, created_by, created_by_name)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
     [String(orden.id), pago.payment_date, pago.amount, orden.currency || "UYU", pago.exchange_rate, enPesos,
-     pago.metodo?.id || null, pago.metodo?.name || null, pago.notes || null, usuario.id, usuario.nombre]
+     pago.metodo?.id || null, pago.metodo?.name || null, pago.notes || null, pago.grupo || null, usuario.id, usuario.nombre]
   );
   const descripcion = orden.payment_type === "credito"
     ? `Pago de ${orden.po_number} a ${orden.supplier_name}`
@@ -249,6 +289,14 @@ async function registrarPago(client, orden, pago, usuario) {
      String(orden.id), String(p.id), usuario.id, usuario.nombre]
   );
   await client.query("UPDATE purchase_payments SET expense_id = $1 WHERE id = $2", [String(g.id), p.id]);
+}
+
+// Un pago por cada medio, todos del mismo grupo
+async function registrarMedios(client, orden, medios, datos, usuario) {
+  const grupo = randomUUID();
+  for (const m of medios) {
+    await registrarPago(client, orden, { ...datos, amount: m.amount, metodo: m.metodo, grupo }, usuario);
+  }
 }
 
 // Borra pagos (todos los de la compra, o uno) junto con sus gastos
@@ -316,12 +364,7 @@ async function cargarReferencias(client, compra) {
     err.status = 400;
     throw err;
   }
-  let metodo = null;
-  if (compra.payment_method_id) {
-    const { rows } = await client.query("SELECT id, name FROM payment_methods WHERE id::text = $1", [compra.payment_method_id]);
-    metodo = rows[0] || null;
-  }
-  return { proveedor: prov[0], metodo };
+  return { proveedor: prov[0] };
 }
 
 function totalesDe(compra) {
@@ -392,8 +435,10 @@ router.post("/", async (req, res) => {
   const usuario = await datosUsuario(req);
 
   const id = await enTransaccion(res, async (client) => {
-    const { proveedor, metodo } = await cargarReferencias(client, compra);
+    const { proveedor } = await cargarReferencias(client, compra);
     const t = totalesDe(compra);
+    const medios = compra.payment_type === "contado" ? await resolverMedios(client, compra.medios, t.total) : [];
+    const metodo = compra.payment_type === "contado" ? resumenMedios(medios) : null;
     const numero = await siguienteNumero(client);
 
     const { rows } = await client.query(
@@ -415,7 +460,7 @@ router.post("/", async (req, res) => {
       [JSON.stringify(lineas), lineas.reduce((s, l) => s + l.quantity, 0), orden.id]
     );
     if (compra.payment_type === "contado") {
-      await registrarPago(client, orden, { amount: t.total, exchange_rate: compra.exchange_rate, payment_date: compra.order_date, metodo }, usuario);
+      await registrarMedios(client, orden, medios, { exchange_rate: compra.exchange_rate, payment_date: compra.order_date }, usuario);
     }
     await actualizarEstadoPago(client, orden.id);
     await recalcularProveedor(client, proveedor.id);
@@ -439,8 +484,10 @@ router.put("/:id", async (req, res) => {
     if (anterior.status === "cancelled") fallar(409, "La compra está anulada");
     if (await esCompraVieja(client, anterior)) fallar(409, "Esta compra es del sistema anterior y no se puede editar");
 
-    const { proveedor, metodo } = await cargarReferencias(client, compra);
+    const { proveedor } = await cargarReferencias(client, compra);
     const t = totalesDe(compra);
+    const medios = compra.payment_type === "contado" ? await resolverMedios(client, compra.medios, t.total) : [];
+    const metodo = compra.payment_type === "contado" ? resumenMedios(medios) : null;
 
     // Los pagos de una compra a credito son plata que ya salio: la edicion
     // no puede dejarlos colgados ni por encima del nuevo total
@@ -477,7 +524,7 @@ router.put("/:id", async (req, res) => {
     // contado a credito ese pago desaparece y la compra queda como deuda.
     if (compra.payment_type === "contado" || !eraCredito) await borrarPagos(client, orden.id);
     if (compra.payment_type === "contado") {
-      await registrarPago(client, orden, { amount: t.total, exchange_rate: compra.exchange_rate, payment_date: compra.order_date, metodo }, usuario);
+      await registrarMedios(client, orden, medios, { exchange_rate: compra.exchange_rate, payment_date: compra.order_date }, usuario);
     }
     await actualizarEstadoPago(client, orden.id);
     await recalcularProveedor(client, proveedor.id);
@@ -515,7 +562,12 @@ router.post("/:id/cancel", async (req, res) => {
 // POST /api/purchases/:id/payments — registrar un pago de una compra a credito
 router.post("/:id/payments", async (req, res) => {
   const usuario = await datosUsuario(req);
-  const monto = redondear(req.body.amount);
+  const medios = leerMediosDelBody(req.body);
+  // Con varios medios el monto es la suma; con uno solo, el que se mando
+  const monto = Array.isArray(req.body.pagos) && req.body.pagos.length
+    ? redondear(medios.reduce((s, m) => s + (m.amount || 0), 0))
+    : redondear(req.body.amount);
+  if (medios.length === 1 && medios[0].amount === null) medios[0].amount = monto;
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(req.body.payment_date || "") ? req.body.payment_date : null;
   if (!(monto > 0)) return res.status(400).json({ error: "Poné un monto mayor a cero" });
   if (!fecha) return res.status(400).json({ error: "Fecha inválida" });
@@ -530,16 +582,89 @@ router.post("/:id/payments", async (req, res) => {
     if (monto > saldo + 0.009) fallar(400, `El pago supera lo que se debe (${saldo})`);
     const tc = (orden.currency || "UYU") === "USD" ? Number(req.body.exchange_rate) : 1;
     if (!(tc > 0)) fallar(400, "Poné el tipo de cambio del día del pago");
-    let metodo = null;
-    if (req.body.payment_method_id) {
-      const { rows: m } = await client.query("SELECT id, name FROM payment_methods WHERE id::text = $1", [String(req.body.payment_method_id)]);
-      metodo = m[0] || null;
-    }
-    await registrarPago(client, orden, { amount: monto, exchange_rate: tc, payment_date: fecha, metodo, notes: (req.body.notes || "").trim() }, usuario);
+    const resueltos = await resolverMedios(client, medios, monto);
+    await registrarMedios(client, orden, resueltos, { exchange_rate: tc, payment_date: fecha, notes: (req.body.notes || "").trim() }, usuario);
     await actualizarEstadoPago(client, orden.id);
     return orden.id;
   });
   if (id) responderOrden(res, id, 201);
+});
+
+// POST /api/purchases/supplier/:id/payments — pagarle al proveedor un monto
+// que se reparte entre sus compras a credito de una moneda. Si no se dice a
+// que compras va, se cubre primero la que vence antes. Cada pedazo queda como
+// pago de su compra (con su gasto), todos con el mismo payment_group.
+router.post("/supplier/:id/payments", async (req, res) => {
+  const usuario = await datosUsuario(req);
+  const b = req.body || {};
+  const moneda = MONEDAS.includes(b.currency) ? b.currency : "UYU";
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(b.payment_date || "") ? b.payment_date : null;
+  const tc = moneda === "USD" ? Number(b.exchange_rate) : 1;
+  const medios = leerMediosDelBody(b);
+  const monto = redondear(medios.reduce((s, m) => s + (m.amount || 0), 0));
+  if (!fecha) return res.status(400).json({ error: "Fecha inválida" });
+  if (!(tc > 0)) return res.status(400).json({ error: "Poné el tipo de cambio del día del pago" });
+  if (!(monto > 0)) return res.status(400).json({ error: "Poné un monto mayor a cero" });
+
+  const resultado = await enTransaccion(res, async (client) => {
+    const { rows: deudas } = await client.query(`
+      SELECT * FROM purchase_orders
+      WHERE supplier_id = $1 AND status = 'received' AND payment_type = 'credito'
+        AND payment_status <> 'paid' AND COALESCE(currency, 'UYU') = $2
+      ORDER BY due_date NULLS LAST, order_date, created_at
+      FOR UPDATE
+    `, [String(req.params.id), moneda]);
+    const saldoDe = (o) => redondear(Number(o.total) - Number(o.paid_amount || 0));
+    const deuda = redondear(deudas.reduce((s, o) => s + saldoDe(o), 0));
+    if (!deudas.length) fallar(409, "No se le debe nada en esa moneda");
+    if (monto > deuda + 0.009) fallar(400, `El pago supera lo que se le debe (${deuda})`);
+
+    // A que compra va cada parte
+    let asignaciones;
+    if (Array.isArray(b.asignaciones) && b.asignaciones.length) {
+      const porId = Object.fromEntries(deudas.map((o) => [String(o.id), o]));
+      asignaciones = b.asignaciones
+        .map((a) => ({ orden: porId[String(a.purchase_id)], amount: redondear(a.amount) }))
+        .filter((a) => a.amount > 0);
+      if (asignaciones.some((a) => !a.orden)) fallar(400, "Alguna compra elegida ya no tiene deuda");
+      if (new Set(asignaciones.map((a) => a.orden.id)).size !== asignaciones.length) fallar(400, "Hay una compra repetida");
+      for (const a of asignaciones) {
+        if (a.amount > saldoDe(a.orden) + 0.009) fallar(400, `A ${a.orden.po_number} se le deben ${saldoDe(a.orden)}`);
+      }
+      const asignado = redondear(asignaciones.reduce((s, a) => s + a.amount, 0));
+      if (Math.abs(asignado - monto) > 0.009) fallar(400, `Repartiste ${asignado} entre las compras y el pago es de ${monto}`);
+    } else {
+      asignaciones = [];
+      let falta = monto;
+      for (const o of deudas) {
+        if (falta <= 0.009) break;
+        const parte = redondear(Math.min(falta, saldoDe(o)));
+        asignaciones.push({ orden: o, amount: parte });
+        falta = redondear(falta - parte);
+      }
+    }
+
+    // Se recorren los medios en orden y se van llenando las compras: si el
+    // efectivo no alcanza para la primera, el resto sale del medio siguiente
+    const resueltos = (await resolverMedios(client, medios, monto)).map((m) => ({ ...m }));
+    const grupo = randomUUID();
+    const notas = [`Pago a cuenta de ${deudas[0].supplier_name}`, (b.notes || "").trim()].filter(Boolean).join(" · ");
+    let i = 0;
+    for (const a of asignaciones) {
+      let falta = a.amount;
+      while (falta > 0.009) {
+        const m = resueltos[i];
+        const parte = redondear(Math.min(falta, m.amount));
+        await registrarPago(client, a.orden, { amount: parte, exchange_rate: tc, payment_date: fecha, metodo: m.metodo, notes: notas, grupo }, usuario);
+        m.amount = redondear(m.amount - parte);
+        falta = redondear(falta - parte);
+        if (m.amount <= 0.009) i++;
+      }
+      await actualizarEstadoPago(client, a.orden.id);
+    }
+    return { grupo, compras: asignaciones.map((a) => ({ id: String(a.orden.id), po_number: a.orden.po_number, amount: a.amount })) };
+  });
+  if (resultado) res.status(201).json(resultado);
 });
 
 // DELETE /api/purchases/:id/payments/:pagoId — deshacer un pago cargado por

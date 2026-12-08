@@ -32,6 +32,11 @@ export class PurchaseOrder extends BaseEntity {
     return apiFetch(`/api/purchases/${id}/payments`, { method: "POST", body: JSON.stringify(datos) });
   }
 
+  // Un monto al proveedor que se reparte entre sus compras a crédito
+  static async pagarProveedor(supplierId, datos) {
+    return apiFetch(`/api/purchases/supplier/${supplierId}/payments`, { method: "POST", body: JSON.stringify(datos) });
+  }
+
   static async borrarPago(id, pagoId) {
     return apiFetch(`/api/purchases/${id}/payments/${pagoId}`, { method: "DELETE" });
   }

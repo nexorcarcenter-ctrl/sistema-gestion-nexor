@@ -8,9 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CotizacionDelDia, { useCotizacion } from "./CotizacionDelDia";
 import { fmtMoneda, fmtFecha } from "./purchaseFormat";
+import MediosDePago, { errorMedios, lineasFinales, mediosParaEnviar } from "./MediosDePago";
 import moment from "moment";
-
-const selectClase = "w-full h-10 rounded-md border border-slate-200 bg-white px-2 text-sm";
 
 /**
  * Registrar un pago de una compra a crédito. El pago es en la moneda de la
@@ -21,6 +20,7 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
   const { data: metodos = [] } = useQuery({ queryKey: ["payment-methods"], queryFn: () => PaymentMethod.list("name", 50) });
   const { data: cotizacion } = useCotizacion();
   const [form, setForm] = useState(null);
+  const [medios, setMedios] = useState([{ method_id: "", amount: "" }]);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const moneda = compra?.currency || "UYU";
@@ -29,11 +29,11 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
   useEffect(() => {
     if (!compra) return;
     setError("");
+    setMedios([{ method_id: "", amount: "" }]);
     setForm({
       amount: String(saldo),
       payment_date: moment().format("YYYY-MM-DD"),
       exchange_rate: String(cotizacion?.venta || compra.exchange_rate || ""),
-      payment_method_id: "",
       notes: "",
     });
   // La cotización puede llegar después de abrir: solo se usa para el valor inicial
@@ -55,7 +55,9 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
     if (!(monto > 0)) return setError("Poné un monto mayor a cero");
     if (monto > saldo + 0.009) return setError(`No puede superar lo que se debe (${fmtMoneda(saldo, moneda)})`);
     if (moneda === "USD" && !(tc > 0)) return setError("Poné el tipo de cambio");
-    pagar.mutate({ ...form, amount: monto, exchange_rate: tc });
+    const errMedios = errorMedios(medios, monto, moneda);
+    if (errMedios) return setError(errMedios);
+    pagar.mutate({ ...form, amount: monto, exchange_rate: tc, pagos: mediosParaEnviar(lineasFinales(medios, monto)) });
   };
 
   return (
@@ -71,8 +73,9 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{error}</div>}
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <Label>Monto ({moneda === "USD" ? "US$" : "$"})</Label>
+            <Label>Monto a pagar ({moneda === "USD" ? "US$" : "$"})</Label>
             <Input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => set("amount", e.target.value)} autoFocus />
+            <p className="text-[11px] text-slate-400 mt-1">Puede ser menos de lo que se debe: el resto queda pendiente</p>
           </div>
           <div>
             <Label>Fecha del pago</Label>
@@ -88,10 +91,7 @@ export default function PagoCompraDialog({ compra, onClose, onPagado }) {
           )}
           <div className="col-span-2">
             <Label>¿Cómo se pagó?</Label>
-            <select value={form.payment_method_id} onChange={(e) => set("payment_method_id", e.target.value)} className={selectClase}>
-              <option value="">Sin especificar</option>
-              {metodos.filter((m) => m.is_active !== false).map((m) => <option key={m.id} value={String(m.id)}>{m.name}</option>)}
-            </select>
+            <MediosDePago metodos={metodos} lineas={medios} onChange={setMedios} total={monto} moneda={moneda} />
           </div>
           <div className="col-span-2">
             <Label>Nota (opcional)</Label>

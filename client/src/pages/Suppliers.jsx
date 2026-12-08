@@ -4,13 +4,14 @@ import { Link } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { Supplier } from "@/entities/Supplier";
 import { PurchaseOrder } from "@/entities/PurchaseOrder";
-import { Search, Plus, Users, Phone, Mail, MapPin, MoreVertical, Edit2, Archive, ChevronRight } from "lucide-react";
+import { Search, Plus, Users, Phone, Mail, MapPin, MoreVertical, Edit2, Archive, ChevronRight, Wallet } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import SupplierForm from "../components/SupplierForm";
+import PagoProveedorDialog from "../components/PagoProveedorDialog";
 import { fmtMoneda, fmtFecha, etiquetaCondicion, ESTADOS_COMPRA, estadoPago } from "../components/purchaseFormat";
 
 export default function Suppliers() {
@@ -20,6 +21,7 @@ export default function Suppliers() {
   const [editSupplier, setEditSupplier] = useState(null);
   const [ficha, setFicha] = useState(null);
   const [aArchivar, setAArchivar] = useState(null);
+  const [pagando, setPagando] = useState(null);
 
   const { data: suppliers = [], isLoading } = useQuery({ queryKey: ["suppliers", "activos"], queryFn: () => Supplier.filter({ is_active: true }, "name", 500) });
   const { data: deudas = [] } = useQuery({ queryKey: ["purchase-debts"], queryFn: () => PurchaseOrder.deudas() });
@@ -83,10 +85,15 @@ export default function Suppliers() {
                 {supplier.email && <div className="flex items-center gap-2 text-slate-500"><Mail className="h-3.5 w-3.5" /><span className="truncate">{supplier.email}</span></div>}
               </div>
               {deudaDe[supplier.id] && (
-                <p className={`mt-2 text-xs font-medium ${deudaDe[supplier.id].vencida ? "text-red-600" : "text-amber-700"}`}>
-                  Se le debe {[deudaDe[supplier.id].UYU > 0 && fmtMoneda(Math.round(deudaDe[supplier.id].UYU), "UYU"), deudaDe[supplier.id].USD > 0 && fmtMoneda(deudaDe[supplier.id].USD, "USD")].filter(Boolean).join(" + ")}
-                  {deudaDe[supplier.id].vencida && " · hay vencidas"}
-                </p>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <p className={`text-xs font-medium ${deudaDe[supplier.id].vencida ? "text-red-600" : "text-amber-700"}`}>
+                    Se le debe {[deudaDe[supplier.id].UYU > 0 && fmtMoneda(Math.round(deudaDe[supplier.id].UYU), "UYU"), deudaDe[supplier.id].USD > 0 && fmtMoneda(deudaDe[supplier.id].USD, "USD")].filter(Boolean).join(" + ")}
+                    {deudaDe[supplier.id].vencida && " · hay vencidas"}
+                  </p>
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs shrink-0" onClick={(e) => { e.stopPropagation(); setPagando(supplier); }}>
+                    <Wallet className="h-3.5 w-3.5 mr-1" />Pagar
+                  </Button>
+                </div>
               )}
               <div className="mt-3 pt-3 border-t flex items-center justify-between text-xs">
                 <span className="text-slate-400">{etiquetaCondicion(supplier.payment_terms)}</span>
@@ -120,12 +127,21 @@ export default function Suppliers() {
         </DialogContent>
       </Dialog>
 
-      <FichaProveedor proveedor={ficha} onClose={() => setFicha(null)} />
+      <FichaProveedor proveedor={ficha} onClose={() => setFicha(null)} debe={!!(ficha && deudaDe[ficha.id])} onPagar={() => { setPagando(ficha); setFicha(null); }} />
+
+      <PagoProveedorDialog
+        proveedor={pagando}
+        deudas={pagando ? deudas.filter((d) => String(d.supplier_id) === String(pagando.id)) : []}
+        onClose={() => setPagando(null)}
+        onPagado={() => {
+          for (const k of ["purchase-debts", "purchase-orders", "purchase-order", "expenses", "supplier-history"]) queryClient.invalidateQueries({ queryKey: [k] });
+        }}
+      />
     </div>
   );
 }
 
-function FichaProveedor({ proveedor, onClose }) {
+function FichaProveedor({ proveedor, onClose, debe, onPagar }) {
   const { data, isLoading } = useQuery({
     queryKey: ["supplier-history", proveedor?.id],
     queryFn: () => PurchaseOrder.historialProveedor(proveedor.id),
@@ -148,6 +164,9 @@ function FichaProveedor({ proveedor, onClose }) {
               {proveedor.payment_terms && <p>Pago: {etiquetaCondicion(proveedor.payment_terms)}</p>}
             </div>
             {proveedor.notes && <p className="text-sm text-slate-500 bg-slate-50 rounded p-2">{proveedor.notes}</p>}
+            {debe && (
+              <Button className="bg-[#E8461E] hover:bg-[#c73a15] w-fit" onClick={onPagar}><Wallet className="h-4 w-4 mr-2" />Registrar pago al proveedor</Button>
+            )}
 
             <div className="flex gap-1 bg-slate-100 rounded-lg p-1 w-fit mt-2">
               {[["productos", "Qué se le compró"], ["compras", "Compras"]].map(([v, e]) => (

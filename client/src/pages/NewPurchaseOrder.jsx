@@ -20,6 +20,7 @@ import ProductoRapidoDialog from "../components/ProductoRapidoDialog";
 import { Category } from "@/entities/Category";
 import { fmtMoneda, fmtFecha, TASAS_IVA, PLAZOS_CREDITO, diasDeCondicion } from "../components/purchaseFormat";
 import CotizacionDelDia, { useCotizacion } from "../components/CotizacionDelDia";
+import MediosDePago, { errorMedios, lineasFinales, mediosParaEnviar } from "../components/MediosDePago";
 import moment from "moment";
 
 const selectClase = "w-full h-10 rounded-md border border-slate-200 bg-white px-2 text-sm";
@@ -48,6 +49,8 @@ export default function NewPurchaseOrder() {
   // Si se escribió el tipo de cambio a mano, la cotización automática ya no lo pisa
   const [tcManual, setTcManual] = useState(false);
   const [items, setItems] = useState([]);
+  // De contado: con qué se pagó (uno o varios medios)
+  const [medios, setMedios] = useState([{ method_id: "", amount: "" }]);
   const [error, setError] = useState("");
   const [nuevoProveedor, setNuevoProveedor] = useState(false);
   const [faltantes, setFaltantes] = useState(null);
@@ -92,6 +95,10 @@ export default function NewPurchaseOrder() {
       payment_method_id: original.payment_method_id || "",
       notes: original.notes || "",
     });
+    const pagosPrevios = original.payment_type === "credito" ? [] : (original.pagos || []);
+    setMedios(pagosPrevios.length > 1
+      ? pagosPrevios.map((p) => ({ method_id: p.payment_method_id || "", amount: String(Number(p.amount)) }))
+      : [{ method_id: pagosPrevios[0]?.payment_method_id || original.payment_method_id || "", amount: "" }]);
     const lineas = original.items?.length
       ? original.items
       : (() => { try { return JSON.parse(original.items_json || "[]"); } catch { return []; } })();
@@ -137,11 +144,17 @@ export default function NewPurchaseOrder() {
     if (!items.length) return setError("Agregá al menos un producto");
     if (items.some((i) => i.unit_cost === "" || Number(i.unit_cost) < 0)) return setError("Revisá los costos: hay alguno vacío");
     if (form.currency === "USD" && !(tc > 0)) return setError("Poné el tipo de cambio");
+    const totalRedondeado = Math.round(total * 100) / 100;
+    if (form.payment_type === "contado") {
+      const errMedios = errorMedios(medios, totalRedondeado, form.currency);
+      if (errMedios) return setError(errMedios);
+    }
     guardar.mutate({
       ...form,
       exchange_rate: tc,
       tax_rate: Number(form.tax_rate) || 0,
       credit_days: form.payment_type === "credito" ? Number(form.credit_days) : 0,
+      pagos: form.payment_type === "contado" ? mediosParaEnviar(lineasFinales(medios, totalRedondeado)) : [],
       items: items.map((i) => ({
         product_id: i.product_id, quantity: i.quantity, unit_cost: Number(i.unit_cost) || 0,
         sale_price: i.sale_price === "" || i.sale_price === undefined ? null : i.sale_price,
@@ -230,12 +243,9 @@ export default function NewPurchaseOrder() {
                 </select>
               </div>
               {form.payment_type === "contado" ? (
-                <div>
+                <div className={medios.length > 1 ? "sm:col-span-2" : ""}>
                   <Label>¿Cómo se pagó?</Label>
-                  <select value={form.payment_method_id} onChange={(e) => set("payment_method_id", e.target.value)} className={selectClase}>
-                    <option value="">Sin especificar</option>
-                    {metodos.filter((m) => m.is_active !== false || String(m.id) === form.payment_method_id).map((m) => <option key={m.id} value={String(m.id)}>{m.name}</option>)}
-                  </select>
+                  <MediosDePago metodos={metodos} lineas={medios} onChange={setMedios} total={Math.round(total * 100) / 100} moneda={form.currency} />
                 </div>
               ) : (
                 <div className="bg-amber-50 border border-amber-100 rounded-md px-3 py-2 text-xs text-amber-800 self-end">
