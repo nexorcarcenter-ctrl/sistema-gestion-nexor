@@ -154,17 +154,17 @@ export default function ProductRow({ product, onEdit, onDelete, onAddStock, pued
 
       {/* Acciones */}
       <td className="px-4 py-3 whitespace-nowrap text-right">
-        <div className="flex flex-col items-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
+        <div className="flex flex-col items-end gap-1">
           <button
             onClick={() => onEdit?.(product)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-[#E8461E]/10 text-slate-600 hover:text-[#c73a15] text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#E8461E]/10 hover:bg-[#E8461E] text-[#c73a15] hover:text-white text-xs font-semibold transition-colors"
           >
             <Edit2 className="h-3 w-3" />Editar
           </button>
           {puedeEliminar && (
           <button
             onClick={() => onDelete?.(product.id)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-600 text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-600 text-xs font-medium transition-colors"
           >
             <Trash2 className="h-3 w-3" />Eliminar
           </button>
