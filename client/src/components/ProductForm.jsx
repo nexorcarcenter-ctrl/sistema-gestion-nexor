@@ -295,7 +295,7 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
       {duplicate && (
         <div className="flex items-start gap-2 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 text-sm text-amber-800">
           <span className="text-lg leading-none">⚠️</span>
-          <span>Producto similar encontrado: <strong>"{duplicate.name}"</strong> (SKU: {duplicate.sku || "—"}). Verificá si ya existe antes de agregar.</span>
+          <span>{isNew ? "Producto similar encontrado" : "Hay otro producto con este nombre"}: <strong>"{duplicate.name}"</strong> (SKU: {duplicate.sku || "—"}).{isNew ? " Verificá si ya existe antes de agregar." : ""}</span>
         </div>
       )}
 
@@ -332,7 +332,7 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
         <Button variant="outline" onClick={onCancel}>{t("cancel")}</Button>
         <Button
           onClick={() => onSave(form, foto)}
-          disabled={!form.name || !form.sku || isSaving || !!duplicate || detecting}
+          disabled={!form.name || !form.sku || isSaving || (isNew && !!duplicate) || detecting}
           className="bg-[#E8461E] hover:bg-[#c73a15]"
         >
           {isSaving ? t("loading") : detecting ? "Detectando..." : t("save")}

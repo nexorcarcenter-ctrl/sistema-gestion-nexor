@@ -25,7 +25,7 @@ export default function ProductRow({ product, onEdit, onDelete, onAddStock, pued
     <tr className="hover:bg-slate-50 transition-colors group">
       {/* Nombre */}
       <td className="px-4 py-3 max-w-[220px]">
-        <div className="flex items-center gap-2.5">
+        <button type="button" onClick={() => onEdit?.(product)} className="flex items-center gap-2.5 text-left max-w-full hover:text-[#c73a15]" title="Editar">
           <div className="w-8 h-8 bg-slate-100 rounded-md flex items-center justify-center flex-shrink-0">
             {product.imageUrl
               ? <img src={product.imageUrl} alt="" className="w-8 h-8 rounded-md object-cover" />
@@ -34,7 +34,7 @@ export default function ProductRow({ product, onEdit, onDelete, onAddStock, pued
           <span className="text-sm font-medium text-slate-800 truncate" title={product.name}>
             {product.name}
           </span>
-        </div>
+        </button>
       </td>
 
       {/* SKU */}
@@ -154,7 +154,7 @@ export default function ProductRow({ product, onEdit, onDelete, onAddStock, pued
 
       {/* Acciones */}
       <td className="px-4 py-3 whitespace-nowrap text-right">
-        <div className="flex flex-col items-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="flex flex-col items-end gap-1 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100">
           <button
             onClick={() => onEdit?.(product)}
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-100 hover:bg-[#E8461E]/10 text-slate-600 hover:text-[#c73a15] text-xs font-medium transition-colors"
