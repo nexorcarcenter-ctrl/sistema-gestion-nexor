@@ -168,7 +168,7 @@ function LayoutContent({ children, currentPageName }) {
       </aside>
 
       {/* Main content */}
-      <main className="flex-1 md:ml-56 print:ml-0 min-h-screen">
+      <main className="flex-1 min-w-0 md:ml-56 print:ml-0 min-h-screen">
         <div className="md:hidden print:hidden flex items-center gap-3 px-4 py-3 bg-[#0D0D0F] text-white sticky top-0 z-20">
           <button onClick={() => setMobileOpen(true)} className="text-slate-300 hover:text-white">
             <Menu className="h-5 w-5" />

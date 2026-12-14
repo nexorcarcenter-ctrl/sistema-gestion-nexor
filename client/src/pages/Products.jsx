@@ -161,9 +161,9 @@ export default function Products() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-3">
         <h1 className="text-2xl font-bold text-slate-900">{t("products")}</h1>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
           {isAdmin && products.length > 0 && <Button variant="destructive" onClick={deleteAllProducts} disabled={deletingAll}>{deletingAll ? "Borrando..." : `Borrar todos (${products.length})`}</Button>}
           <Button variant="outline" onClick={handlePrintStock}><FileText className="h-4 w-4 mr-2" />Reporte Stock</Button>
           <Button variant="outline" onClick={() => setShowImport(true)}><Upload className="h-4 w-4 mr-2" />Importar CSV</Button>
