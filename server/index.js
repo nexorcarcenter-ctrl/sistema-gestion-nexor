@@ -71,6 +71,10 @@ app.use("/api/sales", authMiddleware, require("./routes/sales"));
 // Ventas a credito y cobros a clientes (protected)
 app.use("/api/credit", authMiddleware, require("./routes/credit"));
 
+// Fotos de productos: verlas es publico (un <img> no manda token),
+// subirlas y quitarlas pide login. Ver routes/productImages.js
+app.use("/api/product-images", require("./routes/productImages"));
+
 // Reports routes (protected, solo admin)
 app.use("/api/reports", authMiddleware, require("./routes/reports"));
 

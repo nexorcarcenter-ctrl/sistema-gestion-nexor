@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import VolumeDiscountEditor from "./VolumeDiscountEditor";
+import ProductPhotoPicker from "./ProductPhotoPicker";
 import { StockMovement } from "@/entities/StockMovement";
 import { useLanguage } from "../context/LanguageContext";
 import { Wand2, Sparkles, TrendingUp } from "lucide-react";
@@ -103,6 +104,8 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
   const [detectedCategory, setDetectedCategory] = useState(null);
   const [duplicate, setDuplicate] = useState(null);
   const [costHistory, setCostHistory] = useState([]);
+  // Foto elegida en este formulario; se sube recien al guardar
+  const [foto, setFoto] = useState(null);
 
   useEffect(() => {
     if (!isNew && product?.id) {
@@ -170,6 +173,9 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
 
   return (
     <div className="space-y-4 overflow-y-auto pr-1">
+
+      {/* Foto */}
+      <ProductPhotoPicker actual={productSnake?.image_url} foto={foto} onChange={setFoto} />
 
       {/* Nombre */}
       <div>
@@ -325,7 +331,7 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
       <div className="flex justify-end gap-2 pt-4">
         <Button variant="outline" onClick={onCancel}>{t("cancel")}</Button>
         <Button
-          onClick={() => onSave(form)}
+          onClick={() => onSave(form, foto)}
           disabled={!form.name || !form.sku || isSaving || !!duplicate || detecting}
           className="bg-[#E8461E] hover:bg-[#c73a15]"
         >

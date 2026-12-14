@@ -15,6 +15,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import ProductRow from "../components/ProductRow";
 import ProductForm from "../components/ProductForm";
+import { aplicarFoto } from "../components/ProductPhotoPicker";
 import ProductImportDialog from "../components/ProductImportDialog";
 import { useLanguage } from "../context/LanguageContext";
 
@@ -46,7 +47,10 @@ export default function Products() {
   const { data: carBrands = [], refetch: refetchCarBrands } = useQuery({ queryKey: ["carBrands"], queryFn: () => CarBrand.list("name", 200) });
 
   const saveMutation = useMutation({
-    mutationFn: async (data) => {
+    mutationFn: async ({ data: datos, foto }) => {
+      // La foto la maneja /api/product-images: si se mandara image_url aca,
+      // un formulario abierto desde antes podria pisar una foto nueva
+      const { image_url, ...data } = datos;
       const saved = editProduct ? await Product.update(editProduct.id, data) : await Product.create({ unit_price: 0, ...data, is_active: true });
       // Auto-crear categoría si no existe
       if (data.category?.trim()) {
@@ -76,6 +80,13 @@ export default function Products() {
           await CarBrand.create({ name: brandName, models_json: JSON.stringify(models) });
         }
         refetchCarBrands();
+      }
+      // Despues de guardar, para tener el id si el producto es nuevo
+      try {
+        await aplicarFoto(saved?.id || editProduct?.id, foto);
+      } catch (err) {
+        queryClient.invalidateQueries({ queryKey: ["products"] });
+        throw new Error(`el producto se guardó, pero la foto no: ${err.message}`);
       }
       return saved;
     },
@@ -231,7 +242,7 @@ export default function Products() {
       </div>
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col"><DialogHeader><DialogTitle>{editProduct ? t("editProduct") : t("addProduct")}</DialogTitle></DialogHeader>
-          <ProductForm product={editProduct} categories={categories} suppliers={suppliers} carBrands={carBrands} existingProducts={products} onSave={(data) => saveMutation.mutate(data)} onCancel={() => setShowForm(false)} isSaving={saveMutation.isPending} />
+          <ProductForm product={editProduct} categories={categories} suppliers={suppliers} carBrands={carBrands} existingProducts={products} onSave={(data, foto) => saveMutation.mutate({ data, foto })} onCancel={() => setShowForm(false)} isSaving={saveMutation.isPending} />
         </DialogContent>
       </Dialog>
       <ProductImportDialog open={showImport} onClose={() => setShowImport(false)} onDone={() => { queryClient.invalidateQueries({ queryKey: ["products"] }); setShowImport(false); }} />

@@ -124,7 +124,8 @@ async function main() {
     await prod.query(`DECLARE cur NO SCROLL CURSOR FOR SELECT ${lista} FROM ${id(t)}`);
     let total = 0;
     for (;;) {
-      const { rows } = await prod.query(`FETCH ${LOTE} FROM cur`);
+      // Las fotos pesan ~100 KB cada una: de a 1000 serian 100 MB por consulta
+      const { rows } = await prod.query(`FETCH ${t === "product_images" ? 50 : LOTE} FROM cur`);
       if (!rows.length) break;
       await dev.query(
         `INSERT INTO ${id(t)} (${lista}) SELECT ${lista} FROM json_populate_recordset(NULL::${id(t)}, $1)`,
