@@ -221,7 +221,7 @@ export default function Products() {
                       ) : label}
                     </th>
                   ))}
-                  <th className="px-4 py-3" />
+                  <th className="px-4 py-3 sticky right-0 bg-slate-50" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

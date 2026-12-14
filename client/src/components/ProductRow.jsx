@@ -152,8 +152,9 @@ export default function ProductRow({ product, onEdit, onDelete, onAddStock, pued
         </span>
       </td>
 
-      {/* Acciones */}
-      <td className="px-4 py-3 whitespace-nowrap text-right">
+      {/* Acciones: pegadas al borde derecho, para que Editar se vea aunque la
+          tabla sea mas ancha que la pantalla */}
+      <td className="px-4 py-3 whitespace-nowrap text-right sticky right-0 bg-white group-hover:bg-slate-50 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.15)]">
         <div className="flex flex-col items-end gap-1">
           <button
             onClick={() => onEdit?.(product)}
