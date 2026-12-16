@@ -183,7 +183,9 @@ const VALID_COLUMNS = new Set([
   "models_json", "name_es", "icon", "parent_id", "product_count",
   "product_id", "product_name", "movement_type", "quantity", "previous_stock",
   "new_stock", "unit_cost", "reference_type", "reference_number", "reason",
-  "created_at", "updated_at", "pin_hash"
+  "created_at", "updated_at", "pin_hash",
+  // Garantia de productos
+  "warranty_months"
 ]);
 
 function isValidColumn(col) {

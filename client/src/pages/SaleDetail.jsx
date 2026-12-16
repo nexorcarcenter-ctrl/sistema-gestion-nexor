@@ -7,7 +7,10 @@ import { fmtPesos, estadoCobro } from "../components/creditFormat";
 import { fmtFecha } from "../components/purchaseFormat";
 import { useNavigate } from "react-router-dom";
 import { Sale } from "@/entities/Sale";
-import { ArrowLeft, Printer, CreditCard, User, Wallet, X } from "lucide-react";
+import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2 } from "lucide-react";
+import PolizaGarantia from "../components/PolizaGarantia";
+import { itemsConGarantia } from "../lib/garantia";
+import { imprimirDocumento } from "../lib/imprimir";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import StatusBadge from "../components/StatusBadge";
@@ -22,6 +25,8 @@ export default function SaleDetail() {
   const navigate = useNavigate();
   const urlParams = new URLSearchParams(window.location.search);
   const saleId = urlParams.get("id");
+  // Recién registrada: se ofrece imprimir lo que corresponda
+  const recienVendida = urlParams.get("nueva") === "1";
 
   const queryClient = useQueryClient();
   const [cobrando, setCobrando] = useState(false);
@@ -40,6 +45,7 @@ export default function SaleDetail() {
   if (!sale) return <div className="text-center py-12"><p className="text-slate-500">{t("saleNotFound")}</p></div>;
 
   const items = (() => { try { return JSON.parse(sale.items_json || "[]"); } catch { return []; } })();
+  const hayGarantia = itemsConGarantia(items).length > 0;
   const pagosVenta = (() => { try { return JSON.parse(sale.payments_json || "[]"); } catch { return []; } })();
   const v = credito || sale;
   const saldo = Math.round((Number(v.total) - Number(v.paid_amount || 0)) * 100) / 100;
@@ -53,11 +59,26 @@ export default function SaleDetail() {
           <div className="flex items-center gap-3"><h1 className="text-2xl font-bold text-slate-900">{sale.sale_number}</h1><StatusBadge status={sale.status} /></div>
           <p className="text-sm text-slate-500">{moment(sale.sale_date || sale.createdAt).format("D [de] MMMM [de] YYYY, HH:mm")}</p>
         </div>
+        {hayGarantia && (
+          <Button variant="outline" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-2" />Imprimir garantía</Button>
+        )}
         <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4 mr-2" />{t("printReceipt")}</Button>
       </div>
+      {recienVendida && (
+        <div className="print:hidden flex flex-wrap items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+          <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+          <p className="text-sm text-emerald-800 flex-1 min-w-[12rem]">
+            <b>Venta registrada.</b> {hayGarantia ? "Imprimí el certificado de garantía para entregarle al cliente." : "Ningún producto de esta venta tiene garantía."}
+          </p>
+          {hayGarantia && (
+            <Button size="sm" className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-1.5" />Imprimir garantía</Button>
+          )}
+        </div>
+      )}
+      <PolizaGarantia venta={sale} items={items} />
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
-          <SaleItemsTable items={items} />
+          <SaleItemsTable items={items} fechaVenta={sale.sale_date || sale.createdAt} />
           {sale.notes && <Card className="border-0 shadow-sm"><CardHeader><CardTitle className="text-sm">{t("notes")}</CardTitle></CardHeader><CardContent><p className="text-sm text-slate-600">{sale.notes}</p></CardContent></Card>}
         </div>
         <div className="space-y-4">

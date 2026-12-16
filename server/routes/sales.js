@@ -1,7 +1,7 @@
 const router = require("express").Router();
 const {
   redondear, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
-  leerItems, descontarStock, leerMedioDePago, cajaAbierta,
+  leerItems, descontarStock, agregarGarantias, leerMedioDePago, cajaAbierta,
 } = require("../lib/ventas");
 
 /**
@@ -23,7 +23,7 @@ router.post("/direct", async (req, res) => {
     const caja = await cajaAbierta(client, b.cash_register_id);
     if (!caja) fallar(409, "No hay caja abierta: abrila antes de registrar una venta");
 
-    const lineas = leerItems(b.items);
+    const lineas = await agregarGarantias(client, leerItems(b.items));
     const total = redondear(lineas.reduce((s, i) => s + i.total, 0));
     // Antes de los descuentos por volumen: subtotal - descuento = total
     const subtotal = redondear(lineas.reduce((s, i) => s + i.quantity * i.unit_price, 0));

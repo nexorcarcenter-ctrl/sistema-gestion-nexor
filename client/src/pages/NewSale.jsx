@@ -204,7 +204,7 @@ export default function NewSale() {
         cash_register_id: cashRegister?.id || null,
       });
       setSaved(true);
-      setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id), 900);
+      setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -218,7 +218,7 @@ export default function NewSale() {
     setSaving(true);
     setError(null);
     try {
-      await Sale.registrarContado({
+      const venta = await Sale.registrarContado({
         customer_name: customerName,
         customer_phone: customerPhone,
         vehicle,
@@ -228,7 +228,7 @@ export default function NewSale() {
         cash_register_id: cashRegister?.id,
       });
       setSaved(true);
-      setTimeout(() => navigate(createPageUrl("Sales")), 1200);
+      setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
     } catch (e) {
       setError(e.message);
     } finally {

@@ -114,7 +114,22 @@ async function cajaAbierta(client, cajaId) {
   return rows[0] ? String(rows[0].id) : null;
 }
 
+// Copia a cada linea la garantia que tiene hoy su producto. Se lee de la
+// base y no de lo que manda la pantalla, para que no se pueda inventar.
+async function agregarGarantias(client, lineas) {
+  const ids = [...new Set(lineas.filter((l) => l.product_id).map((l) => l.product_id))];
+  if (!ids.length) return lineas;
+  const { rows } = await client.query("SELECT id::text AS id, warranty_months FROM products WHERE id::text = ANY($1)", [ids]);
+  const meses = new Map(rows.map((r) => [r.id, Number(r.warranty_months) || 0]));
+  for (const l of lineas) {
+    const m = meses.get(l.product_id);
+    if (m > 0) l.warranty_months = m;
+  }
+  return lineas;
+}
+
 module.exports = {
+  agregarGarantias,
   redondear, hoy, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
   leerItems, descontarStock, leerMedioDePago, cajaAbierta,
 };

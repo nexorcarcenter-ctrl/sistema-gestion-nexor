@@ -54,3 +54,17 @@ body {
 .print-logo-header {
   display: none;
 }
+
+/* Documentos que se imprimen solos (garantía, etiqueta): ver lib/imprimir.js */
+.doc-imprimible {
+  display: none;
+}
+@media print {
+  body[data-imprimir] #root {
+    display: none !important;
+  }
+  body[data-imprimir="garantia"] .doc-imprimible[data-doc="garantia"],
+  body[data-imprimir="etiqueta"] .doc-imprimible[data-doc="etiqueta"] {
+    display: block !important;
+  }
+}

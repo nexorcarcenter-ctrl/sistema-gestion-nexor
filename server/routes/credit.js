@@ -16,7 +16,7 @@ const permisos = require("../permissions");
 
 const {
   redondear, hoy, fallar, enTransaccion: transaccion, datosUsuario, siguienteNumeroVenta,
-  leerItems, descontarStock, leerMedioDePago, cajaAbierta,
+  leerItems, descontarStock, leerMedioDePago, cajaAbierta, agregarGarantias,
 } = require("../lib/ventas");
 
 const PLAZO_MAXIMO = 365;
@@ -112,7 +112,7 @@ router.post("/sales", async (req, res) => {
     const cliente = cli[0];
     if (!cliente) fallar(400, "El cliente no existe");
 
-    const lineas = leerItems(b.items);
+    const lineas = await agregarGarantias(client, leerItems(b.items));
     const total = redondear(lineas.reduce((s, i) => s + i.total, 0));
     const entregas = [];
     for (const p of (Array.isArray(b.pagos) ? b.pagos : [])) entregas.push(await leerCobro(client, p, b.cash_register_id));

@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import VolumeDiscountEditor from "./VolumeDiscountEditor";
 import ProductPhotoPicker from "./ProductPhotoPicker";
+import { OPCIONES_GARANTIA } from "../lib/garantia";
 import { StockMovement } from "@/entities/StockMovement";
 import { useLanguage } from "../context/LanguageContext";
 import { Wand2, Sparkles, TrendingUp } from "lucide-react";
@@ -244,8 +245,8 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
         </div>
       </div>
 
-      {/* Unidad + Estado */}
-      <div className="grid grid-cols-2 gap-4">
+      {/* Unidad + Estado + Garantía */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         <div><Label>{t("unit")}</Label>
           <Select value={form.unit || "unit"} onValueChange={(v) => update("unit", v)}>
             <SelectTrigger><SelectValue /></SelectTrigger>
@@ -267,6 +268,14 @@ export default function ProductForm({ product, categories = [], suppliers = [], 
               <SelectItem value="active">Activo</SelectItem>
               <SelectItem value="inactive">Inactivo</SelectItem>
               <SelectItem value="discontinued">Descontinuado</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div><Label>Garantía</Label>
+          <Select value={String(Number(form.warranty_months) || 0)} onValueChange={(v) => update("warranty_months", Number(v) || null)}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {OPCIONES_GARANTIA.map(([v, e]) => <SelectItem key={v} value={String(v)}>{e}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>

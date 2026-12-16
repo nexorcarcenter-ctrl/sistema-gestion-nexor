@@ -4,7 +4,10 @@ import { Product } from "@/entities/Product";
 import { Sale } from "@/entities/Sale";
 import { Category } from "@/entities/Category";
 import { CashRegister } from "@/entities/CashRegister";
-import { Search, ShoppingCart, Check, AlertCircle } from "lucide-react";
+import { Search, ShoppingCart, Check, AlertCircle, ShieldCheck } from "lucide-react";
+import PolizaGarantia from "../components/PolizaGarantia";
+import { itemsConGarantia } from "../lib/garantia";
+import { imprimirDocumento } from "../lib/imprimir";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -20,6 +23,8 @@ function getDiscount(tiers, qty) {
   const match = sorted.find((t) => qty >= t.min_qty);
   return match ? match.discount_pct : 0;
 }
+
+const leerLineas = (venta) => { try { return JSON.parse(venta?.items_json || "[]"); } catch { return []; } };
 
 export default function PointOfSale() {
   const { t } = useLanguage();
@@ -98,8 +103,9 @@ export default function PointOfSale() {
       });
       ["products", "sales", "stock-movements"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       setUltimaVenta(venta);
-      setShowPayment(false); setShowSuccess(true);
-      setTimeout(() => { setShowSuccess(false); setCart([]); }, 2000);
+      setShowPayment(false); setShowSuccess(true); setCart([]);
+      // Si algún producto tiene garantía, el aviso queda abierto para imprimirla
+      if (!itemsConGarantia(leerLineas(venta)).length) setTimeout(() => setShowSuccess(false), 2000);
     } catch (e) {
       setErrorCobro(e.message);
     } finally {
@@ -146,6 +152,7 @@ export default function PointOfSale() {
         onClose={() => { setShowPayment(false); setErrorCobro(""); }}
         onConfirmar={completeSale}
       />
+      {showSuccess && ultimaVenta && <PolizaGarantia venta={ultimaVenta} items={leerLineas(ultimaVenta)} />}
       {showSuccess && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
           <div className="bg-white rounded-2xl shadow-2xl p-10 flex flex-col items-center gap-4 animate-in fade-in zoom-in duration-200">
@@ -154,6 +161,12 @@ export default function PointOfSale() {
             </div>
             <h2 className="text-2xl font-bold text-slate-900">¡Venta Completada!</h2>
             <p className="text-slate-500">{ultimaVenta?.sale_number ? `${ultimaVenta.sale_number} · ${fmt(ultimaVenta.total)}` : "Transacción procesada exitosamente"}</p>
+            {itemsConGarantia(leerLineas(ultimaVenta)).length > 0 && (
+              <div className="flex gap-2 mt-2">
+                <Button className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-1.5" />Imprimir garantía</Button>
+                <Button variant="outline" onClick={() => setShowSuccess(false)}>Listo</Button>
+              </div>
+            )}
           </div>
         </div>
       )}
