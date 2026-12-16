@@ -74,9 +74,8 @@ export default function SaleDetail() {
         {conEnvio && (
           <Button variant="outline" onClick={() => imprimirDocumento("etiqueta", "100mm 150mm")}><Tag className="h-4 w-4 mr-2" />Imprimir etiqueta</Button>
         )}
-        {hayGarantia && (
-          <Button variant="outline" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-2" />Imprimir garantía</Button>
-        )}
+        {/* Siempre se puede imprimir: sin productos con garantía sale con renglones para completar a mano */}
+        <Button variant="outline" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-2" />Imprimir garantía</Button>
         <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4 mr-2" />{t("printReceipt")}</Button>
       </div>
       {recienVendida && (

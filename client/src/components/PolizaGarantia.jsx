@@ -17,26 +17,30 @@ const NARANJA = "#E8461E";
 const DURAZNO = "#FCD9CB";
 
 const s = {
-  hoja: { width: "210mm", minHeight: "297mm", padding: "16mm 18mm 14mm", boxSizing: "border-box", fontFamily: "Poppins, system-ui, sans-serif", color: "#111", fontSize: "9.5pt", lineHeight: 1.45, background: "#fff" },
+  hoja: { width: "210mm", minHeight: "297mm", padding: "12mm 18mm 8mm", boxSizing: "border-box", fontFamily: "Poppins, system-ui, sans-serif", color: "#111", fontSize: "9.5pt", lineHeight: 1.45, background: "#fff" },
   cabecera: { display: "flex", justifyContent: "space-between", alignItems: "flex-start" },
   logo: { height: "9mm" },
   venta: { textAlign: "right", fontSize: "9pt", color: "#444" },
-  titulo: { fontSize: "21pt", fontWeight: 700, margin: "9mm 0 3mm" },
-  intro: { margin: "0 0 5mm" },
-  datos: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.5mm 8mm", marginBottom: "5mm", padding: "3.5mm 4mm", border: "1px solid #e5e5e5", borderRadius: "2.5mm" },
+  titulo: { fontSize: "21pt", fontWeight: 700, margin: "6mm 0 2.5mm" },
+  intro: { margin: "0 0 4mm" },
+  datos: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1.5mm 8mm", marginBottom: "4mm", padding: "3mm 4mm", border: "1px solid #e5e5e5", borderRadius: "2.5mm" },
   dato: { display: "flex", gap: "2mm", borderBottom: "1px dotted #ccc", paddingBottom: "0.8mm", minHeight: "5mm" },
   rotulo: { color: "#666", whiteSpace: "nowrap" },
-  tabla: { width: "100%", borderCollapse: "separate", borderSpacing: 0, border: "1px solid #e5e5e5", borderRadius: "2.5mm", overflow: "hidden", marginBottom: "6mm" },
+  tabla: { width: "100%", borderCollapse: "separate", borderSpacing: 0, border: "1px solid #e5e5e5", borderRadius: "2.5mm", overflow: "hidden", marginBottom: "4mm" },
   th: { background: DURAZNO, textAlign: "left", fontWeight: 600, fontStyle: "italic", padding: "2.8mm 4mm", fontSize: "9pt" },
   td: { padding: "2.8mm 4mm", borderTop: "1px solid #e5e5e5", verticalAlign: "top" },
-  seccion: { fontSize: "12.5pt", fontWeight: 700, margin: "5mm 0 2mm" },
+  seccion: { fontSize: "12.5pt", fontWeight: 700, margin: "3.5mm 0 1.5mm" },
   lista: { margin: 0, paddingLeft: "6mm", listStyle: "disc" },
-  pie: { marginTop: "7mm", paddingTop: "3mm", borderTop: "1px solid #e5e5e5", fontSize: "8pt", color: "#444", display: "flex", justifyContent: "space-between", gap: "6mm" },
+  pie: { marginTop: "4mm", paddingTop: "3mm", borderTop: "1px solid #e5e5e5", fontSize: "8pt", color: "#444", display: "flex", justifyContent: "space-between", gap: "6mm" },
 };
 
 export default function PolizaGarantia({ venta, items }) {
   const conGarantia = itemsConGarantia(items);
-  if (!venta || !conGarantia.length) return null;
+  if (!venta) return null;
+  // Renglones vacíos para completar a mano después de imprimir (un producto
+  // que no tenía garantía cargada, un número de serie…)
+  const renglonesAMano = conGarantia.length ? 2 : 3;
+  const tdMano = { ...s.td, height: "9mm", borderTop: "1px dashed #888" };
   const fecha = venta.sale_date || venta.created_at || venta.createdAt;
 
   return createPortal(
@@ -79,6 +83,12 @@ export default function PolizaGarantia({ venta, items }) {
                 <td style={{ ...s.td, textAlign: "center" }}>{i.quantity}</td>
                 <td style={s.td}>{textoGarantia(i.warranty_months)}</td>
                 <td style={{ ...s.td, fontWeight: 600 }}>{venceGarantia(fecha, i.warranty_months).format("DD/MM/YYYY")}</td>
+              </tr>
+            ))}
+            {Array.from({ length: renglonesAMano }, (_, n) => (
+              <tr key={`mano-${n}`} style={{ breakInside: "avoid" }}>
+                <td style={tdMano}>{n === 0 && <span style={{ fontSize: "7pt", color: "#999" }}>Completar a mano:</span>}</td>
+                <td style={tdMano} /><td style={tdMano} /><td style={tdMano} />
               </tr>
             ))}
             <tr style={{ breakInside: "avoid" }}>
