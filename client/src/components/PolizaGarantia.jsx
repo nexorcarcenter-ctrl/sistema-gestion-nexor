@@ -17,7 +17,7 @@ const NARANJA = "#E8461E";
 const DURAZNO = "#FCD9CB";
 
 const s = {
-  hoja: { width: "210mm", minHeight: "297mm", padding: "12mm 18mm 8mm", boxSizing: "border-box", fontFamily: "Poppins, system-ui, sans-serif", color: "#111", fontSize: "9.5pt", lineHeight: 1.45, background: "#fff" },
+  hoja: { width: "210mm", minHeight: "290mm", padding: "12mm 18mm 8mm", boxSizing: "border-box", fontFamily: "Poppins, system-ui, sans-serif", color: "#111", fontSize: "9pt", lineHeight: 1.38, background: "#fff" },
   cabecera: { display: "flex", justifyContent: "space-between", alignItems: "flex-start" },
   logo: { height: "9mm" },
   venta: { textAlign: "right", fontSize: "9pt", color: "#444" },
