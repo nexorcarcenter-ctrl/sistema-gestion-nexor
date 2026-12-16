@@ -185,7 +185,9 @@ const VALID_COLUMNS = new Set([
   "new_stock", "unit_cost", "reference_type", "reference_number", "reason",
   "created_at", "updated_at", "pin_hash",
   // Garantia de productos
-  "warranty_months"
+  "warranty_months",
+  // Envios
+  "department", "locality"
 ]);
 
 function isValidColumn(col) {

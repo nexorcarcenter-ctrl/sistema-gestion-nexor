@@ -7,7 +7,11 @@ import { fmtPesos, estadoCobro } from "../components/creditFormat";
 import { fmtFecha } from "../components/purchaseFormat";
 import { useNavigate } from "react-router-dom";
 import { Sale } from "@/entities/Sale";
-import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag } from "lucide-react";
+import EtiquetaEnvio from "../components/EtiquetaEnvio";
+import EnvioForm from "../components/EnvioForm";
+import { envioDeVenta, envioCompleto, saldoVenta, ENVIO_VACIO } from "../lib/envio";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PolizaGarantia from "../components/PolizaGarantia";
 import { itemsConGarantia } from "../lib/garantia";
 import { imprimirDocumento } from "../lib/imprimir";
@@ -31,11 +35,16 @@ export default function SaleDetail() {
   const queryClient = useQueryClient();
   const [cobrando, setCobrando] = useState(false);
   const [error, setError] = useState("");
+  const [editandoEnvio, setEditandoEnvio] = useState(null);
   const { data: sale, isLoading } = useQuery({ queryKey: ["sale", saleId], queryFn: () => Sale.get(saleId), enabled: !!saleId });
   const esCredito = sale?.payment_type === "credito";
   // Una venta a crédito se lee con sus cobros (y su id para poder borrarlos)
   const { data: credito } = useQuery({ queryKey: ["sale", saleId, "credito"], queryFn: () => Credito.venta(saleId), enabled: !!saleId && esCredito });
   const refrescar = () => ["sale", "receivables", "credit-customers", "credit-customer", "sales"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+  const guardarEnvio = useMutation({
+    mutationFn: (envio) => Sale.guardarEnvio(saleId, envio),
+    onSuccess: () => { setEditandoEnvio(null); ["sale", "sales"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); },
+  });
   const borrarCobro = useMutation({
     mutationFn: (pagoId) => Credito.borrarCobro(saleId, pagoId),
     onSuccess: (actualizada) => { queryClient.setQueryData(["sale", saleId, "credito"], actualizada); refrescar(); },
@@ -50,6 +59,9 @@ export default function SaleDetail() {
   const v = credito || sale;
   const saldo = Math.round((Number(v.total) - Number(v.paid_amount || 0)) * 100) / 100;
   const estado = estadoCobro(v);
+  // La etiqueta usa lo cobrado al día (credito trae los cobros recientes)
+  const ventaActual = { ...sale, ...(credito || {}) };
+  const conEnvio = !!sale.shipping;
 
   return (
     <div className="space-y-6">
@@ -59,6 +71,9 @@ export default function SaleDetail() {
           <div className="flex items-center gap-3"><h1 className="text-2xl font-bold text-slate-900">{sale.sale_number}</h1><StatusBadge status={sale.status} /></div>
           <p className="text-sm text-slate-500">{moment(sale.sale_date || sale.createdAt).format("D [de] MMMM [de] YYYY, HH:mm")}</p>
         </div>
+        {conEnvio && (
+          <Button variant="outline" onClick={() => imprimirDocumento("etiqueta", "100mm 150mm")}><Tag className="h-4 w-4 mr-2" />Imprimir etiqueta</Button>
+        )}
         {hayGarantia && (
           <Button variant="outline" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-2" />Imprimir garantía</Button>
         )}
@@ -68,14 +83,22 @@ export default function SaleDetail() {
         <div className="print:hidden flex flex-wrap items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <p className="text-sm text-emerald-800 flex-1 min-w-[12rem]">
-            <b>Venta registrada.</b> {hayGarantia ? "Imprimí el certificado de garantía para entregarle al cliente." : "Ningún producto de esta venta tiene garantía."}
+            <b>Venta registrada.</b>{" "}
+            {conEnvio && hayGarantia ? "Imprimí la etiqueta del envío y el certificado de garantía para la caja."
+              : conEnvio ? "Imprimí la etiqueta del envío. Ningún producto tiene garantía."
+              : hayGarantia ? "Imprimí el certificado de garantía para entregarle al cliente."
+              : "Ningún producto de esta venta tiene garantía."}
           </p>
+          {conEnvio && (
+            <Button size="sm" className="bg-slate-900 hover:bg-slate-700" onClick={() => imprimirDocumento("etiqueta", "100mm 150mm")}><Tag className="h-4 w-4 mr-1.5" />Imprimir etiqueta</Button>
+          )}
           {hayGarantia && (
             <Button size="sm" className="bg-[#E8461E] hover:bg-[#c73a15]" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-1.5" />Imprimir garantía</Button>
           )}
         </div>
       )}
       <PolizaGarantia venta={sale} items={items} />
+      <EtiquetaEnvio venta={ventaActual} />
       <div className="grid lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
           <SaleItemsTable items={items} fechaVenta={sale.sale_date || sale.createdAt} />
@@ -148,6 +171,34 @@ export default function SaleDetail() {
               </CardContent>
             </Card>
           )}
+          <Card className="border-0 shadow-sm print:hidden">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0">
+              <CardTitle className="text-sm flex items-center gap-2"><Truck className="h-4 w-4 text-[#E8461E]" />Envío</CardTitle>
+              <button onClick={() => setEditandoEnvio(conEnvio ? envioDeVenta(sale) : { ...ENVIO_VACIO, activo: true, nombre: sale.customer_name || "", telefono: sale.customer_phone || "" })} className="text-xs text-[#c73a15] font-medium flex items-center gap-1 hover:underline">
+                <Pencil className="h-3 w-3" />{conEnvio ? "Corregir" : "Agregar envío"}
+              </button>
+            </CardHeader>
+            <CardContent className="text-sm space-y-1">
+              {conEnvio ? (
+                <>
+                  <p className="font-semibold text-slate-800">{sale.ship_name}</p>
+                  <p className="text-slate-600 whitespace-pre-line">{sale.ship_address}</p>
+                  <p className="text-slate-600">{[sale.ship_locality, sale.ship_department].filter(Boolean).join(", ")}</p>
+                  {(sale.ship_doc || sale.ship_phone) && <p className="text-slate-500 text-xs">{[sale.ship_doc, sale.ship_phone].filter(Boolean).join(" · ")}</p>}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {sale.ship_agency && <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_agency}</span>}
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_packages || 1} {Number(sale.ship_packages) > 1 ? "bultos" : "bulto"}</span>
+                    {saldoVenta(ventaActual) > 0
+                      ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-100 text-amber-800">Etiqueta: cobrar {fmtPesos(saldoVenta(ventaActual))}</span>
+                      : <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Etiqueta: pagado</span>}
+                  </div>
+                  {sale.ship_notes && <p className="text-xs text-slate-500 pt-1">Nota: {sale.ship_notes}</p>}
+                </>
+              ) : (
+                <p className="text-slate-400 text-xs">Esta venta no tiene envío a domicilio.</p>
+              )}
+            </CardContent>
+          </Card>
           {sale.customer_name && (
             <Card className="border-0 shadow-sm">
               <CardHeader><CardTitle className="text-sm">{t("customer")}</CardTitle></CardHeader>
@@ -159,6 +210,19 @@ export default function SaleDetail() {
           )}
         </div>
       </div>
+      <Dialog open={!!editandoEnvio} onOpenChange={(o) => !o && setEditandoEnvio(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>{conEnvio ? "Corregir envío" : "Agregar envío"}</DialogTitle></DialogHeader>
+          {guardarEnvio.error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{guardarEnvio.error.message}</div>}
+          {editandoEnvio && <EnvioForm envio={editandoEnvio} onChange={setEditandoEnvio} />}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setEditandoEnvio(null)}>Cancelar</Button>
+            <Button className="bg-[#E8461E] hover:bg-[#c73a15]" disabled={!editandoEnvio || !envioCompleto(editandoEnvio) || guardarEnvio.isPending} onClick={() => guardarEnvio.mutate(editandoEnvio)}>
+              {guardarEnvio.isPending ? "Guardando…" : "Guardar"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       {esCredito && (
         <CobroDialog
           venta={cobrando ? v : null}

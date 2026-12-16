@@ -8,6 +8,8 @@ import { CashRegister } from "@/entities/CashRegister";
 import { Customer, Credito } from "@/entities/Customer";
 import { puede, rolDelToken } from "@/permissions";
 import ClienteForm from "../components/ClienteForm";
+import EnvioForm from "../components/EnvioForm";
+import { ENVIO_VACIO, envioCompleto } from "../lib/envio";
 import { PLAZOS_CREDITO } from "../components/purchaseFormat";
 import { fmtPesos } from "../components/creditFormat";
 import { Button } from "@/components/ui/button";
@@ -17,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   ArrowLeft, Search, Plus, Trash2, ShoppingCart,
   User, Car, Banknote, CreditCard, ArrowLeftRight,
-  FileCheck, MoreHorizontal, AlertCircle, Check, CalendarClock, X
+  FileCheck, MoreHorizontal, AlertCircle, Check, CalendarClock, X, Truck
 } from "lucide-react";
 
 const TYPE_ICONS = {
@@ -57,6 +59,28 @@ export default function NewSale() {
   const [plazo, setPlazo] = useState(30);
   const [nuevoCliente, setNuevoCliente] = useState(null);
 
+  // Envío a domicilio: si el cliente paga después, la venta va a crédito
+  // (Cuentas a cobrar) aunque el usuario no pueda vender a crédito
+  const [envio, setEnvio] = useState(ENVIO_VACIO);
+  const completarEnvio = (e, c) => ({
+    ...e,
+    nombre: e.nombre || c?.name || customerName,
+    telefono: e.telefono || c?.phone || customerPhone,
+    documento: e.documento || c?.tax_id || "",
+    direccion: e.direccion || c?.address || "",
+    departamento: e.departamento || c?.department || "",
+    localidad: e.localidad || c?.locality || "",
+  });
+  const activarEnvio = (activo) => {
+    setEnvio((e) => (activo ? completarEnvio({ ...e, activo }, cliente) : { ...e, activo }));
+    if (!activo && !puedeCredito) setCondicion("contado");
+  };
+  const elegirCondicion = (v) => {
+    setCondicion(v);
+    // Un envío que se paga después se cobra en días, no en un mes
+    if (v === "credito" && envio.activo) setPlazo(7);
+  };
+
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
@@ -87,8 +111,9 @@ export default function NewSale() {
     setCliente(c);
     setCustomerName(c.name);
     setCustomerPhone(c.phone || "");
-    setPlazo(Number(c.credit_days) || 30);
+    setPlazo(envio.activo ? 7 : Number(c.credit_days) || 30);
     setBuscarCliente("");
+    if (envio.activo) setEnvio((e) => completarEnvio(e, c));
   };
   const qCliente = buscarCliente.toLowerCase().trim();
   const clientesFiltrados = qCliente
@@ -186,9 +211,10 @@ export default function NewSale() {
   const itemsOk = cartItems.length > 0 && cartItems.every(i => i.product_name && i.unit_price >= 0);
   // A crédito: lo cobrado ahora no puede superar el total, y solo el efectivo necesita caja
   const hayEfectivo = payments.some(p => p.type === "cash");
-  const canSave = esCredito
+  const envioOk = !envio.activo || envioCompleto(envio);
+  const canSave = envioOk && (esCredito
     ? itemsOk && !!cliente && totalPaidUYU <= subtotal + 0.009 && (!hayEfectivo || !!cashRegister)
-    : itemsOk && totalPaidUYU >= subtotal && !!cashRegister;
+    : itemsOk && totalPaidUYU >= subtotal && !!cashRegister);
 
   const guardarACredito = async () => {
     setSaving(true);
@@ -202,6 +228,7 @@ export default function NewSale() {
         items: cartItems.map(i => ({ product_id: i.product_id, product_name: i.product_name, sku: i.sku, quantity: i.quantity, unit_price: i.unit_price })),
         pagos: payments.map(p => ({ method_id: p.method_id, amount: p.amount, exchange_rate: p.currency === "USD" ? parseFloat(exchangeRate) || 0 : 1 })),
         cash_register_id: cashRegister?.id || null,
+        envio: envio.activo ? envio : undefined,
       });
       setSaved(true);
       setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
@@ -226,6 +253,7 @@ export default function NewSale() {
         items: cartItems.map(i => ({ product_id: i.product_id, product_name: i.product_name, sku: i.sku, quantity: i.quantity, unit_price: i.unit_price })),
         pagos: payments.map(p => ({ method_id: p.method_id, amount: p.amount, exchange_rate: p.currency === "USD" ? parseFloat(exchangeRate) || 0 : 1 })),
         cash_register_id: cashRegister?.id,
+        envio: envio.activo ? envio : undefined,
       });
       setSaved(true);
       setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
@@ -314,6 +342,17 @@ export default function NewSale() {
                 <Input value={vehicle} onChange={e => setVehicle(e.target.value)} placeholder="Ej: ABC 1234 · Toyota Hilux" className="mt-1 h-9" />
               </div>
             </div>
+          </div>
+
+          {/* Envío */}
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <label className="flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" checked={envio.activo} onChange={(e) => activarEnvio(e.target.checked)} className="h-4 w-4 accent-[#E8461E]" />
+              <Truck className="h-4 w-4 text-[#E8461E]" />
+              <span className="font-semibold text-slate-700">Envío a domicilio</span>
+              <span className="text-xs text-slate-400 font-normal">(genera la etiqueta de 10×15)</span>
+            </label>
+            {envio.activo && <div className="mt-3"><EnvioForm envio={envio} onChange={setEnvio} /></div>}
           </div>
 
           {/* Products */}
@@ -422,10 +461,10 @@ export default function NewSale() {
         {/* Right: Payment */}
         <div className="space-y-4">
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-            {puedeCredito && (
+            {(puedeCredito || envio.activo) && (
               <div className="flex gap-1 bg-slate-100 rounded-lg p-1 mb-3">
-                {[["contado", "Contado"], ["credito", "A crédito"]].map(([v, e]) => (
-                  <button key={v} onClick={() => setCondicion(v)} className={`flex-1 py-1.5 text-sm rounded-md ${condicion === v ? "bg-white shadow-sm font-medium text-slate-900" : "text-slate-500"}`}>{e}</button>
+                {(envio.activo ? [["contado", "Pagó ahora"], ["credito", "Paga después"]] : [["contado", "Contado"], ["credito", "A crédito"]]).map(([v, e]) => (
+                  <button key={v} onClick={() => elegirCondicion(v)} className={`flex-1 py-1.5 text-sm rounded-md ${condicion === v ? "bg-white shadow-sm font-medium text-slate-900" : "text-slate-500"}`}>{e}</button>
                 ))}
               </div>
             )}
@@ -436,6 +475,7 @@ export default function NewSale() {
                   {[...new Set([...PLAZOS_CREDITO, plazo])].sort((a, b) => a - b).map(d => <option key={d} value={d}>{d} días</option>)}
                 </select>
                 <p className="text-[11px] text-slate-500 mt-1">Vence el {new Date(Date.now() + plazo * 86400000).toLocaleDateString("es-UY")}. Cuenta como ingreso a medida que se cobra.</p>
+                {envio.activo && <p className="text-[11px] text-amber-700 mt-1">Queda en Cuentas a cobrar. Cuando llegue la plata (transferencia o contra entrega), registrás el cobro ahí. La etiqueta dice «COBRAR» con lo que falta.</p>}
               </div>
             )}
             <h3 className="font-semibold text-slate-700 mb-3 flex items-center gap-2">
@@ -541,6 +581,11 @@ export default function NewSale() {
                   <span className="font-bold text-amber-600">{fmtUYU(change)}</span>
                 </div>
               )}
+              {envio.activo && !envioOk && (
+                <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 rounded-lg px-2 py-1.5">
+                  <AlertCircle className="h-3.5 w-3.5" />Completá destinatario, dirección y departamento del envío
+                </div>
+              )}
               {!esCredito && totalPaidUYU < subtotal && totalPaidUYU > 0 && (
                 <div className="flex items-center gap-1.5 text-xs text-amber-600 bg-amber-50 rounded-lg px-2 py-1.5">
                   <AlertCircle className="h-3.5 w-3.5" />
@@ -570,7 +615,7 @@ export default function NewSale() {
               ) : saving ? (
                 "Guardando..."
               ) : (
-                <><ShoppingCart className="h-4 w-4 mr-2" />{esCredito ? "Confirmar venta a crédito" : "Confirmar Venta"}</>
+                <><ShoppingCart className="h-4 w-4 mr-2" />{esCredito ? (envio.activo ? "Confirmar venta (paga después)" : "Confirmar venta a crédito") : "Confirmar Venta"}</>
               )}
             </Button>
           </div>

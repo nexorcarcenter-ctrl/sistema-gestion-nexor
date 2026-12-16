@@ -128,8 +128,39 @@ async function agregarGarantias(client, lineas) {
   return lineas;
 }
 
+/**
+ * Datos del envio a domicilio de una venta, o null si no tiene envio.
+ * Devuelve las columnas ship_* de sales.
+ */
+function leerEnvio(e) {
+  if (!e || !e.activo) return null;
+  const t = (v, max = 200) => (v == null ? "" : String(v)).trim().slice(0, max);
+  const envio = {
+    ship_name: t(e.nombre), ship_doc: t(e.documento, 40), ship_phone: t(e.telefono, 40),
+    ship_address: t(e.direccion, 400), ship_department: t(e.departamento, 60), ship_locality: t(e.localidad, 80),
+    ship_agency: t(e.agencia, 40), ship_notes: t(e.nota, 110),
+    ship_packages: Math.min(Math.max(parseInt(e.bultos, 10) || 1, 1), 20),
+  };
+  if (!envio.ship_name) fallar(400, "Falta el nombre del destinatario del envío");
+  if (!envio.ship_address) fallar(400, "Falta la dirección del envío");
+  if (!envio.ship_department) fallar(400, "Falta el departamento del envío");
+  return envio;
+}
+
+// Guarda el envio en una venta ya insertada (misma transaccion)
+async function guardarEnvio(client, ventaId, envio) {
+  if (!envio) return null;
+  const cols = Object.keys(envio);
+  const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(", ");
+  const { rows } = await client.query(
+    `UPDATE sales SET shipping = TRUE, ${sets} WHERE id = $1 RETURNING *`,
+    [ventaId, ...cols.map((c) => envio[c])]
+  );
+  return rows[0];
+}
+
 module.exports = {
-  agregarGarantias,
+  agregarGarantias, leerEnvio, guardarEnvio,
   redondear, hoy, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
   leerItems, descontarStock, leerMedioDePago, cajaAbierta,
 };

@@ -16,7 +16,7 @@ const permisos = require("../permissions");
 
 const {
   redondear, hoy, fallar, enTransaccion: transaccion, datosUsuario, siguienteNumeroVenta,
-  leerItems, descontarStock, leerMedioDePago, cajaAbierta, agregarGarantias,
+  leerItems, descontarStock, leerMedioDePago, cajaAbierta, agregarGarantias, leerEnvio, guardarEnvio,
 } = require("../lib/ventas");
 
 const PLAZO_MAXIMO = 365;
@@ -98,10 +98,13 @@ const fechaValida = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(f || "") ? f : null);
 
 // POST /api/credit/sales — venta directa a credito, con entrega inicial opcional
 router.post("/sales", async (req, res) => {
-  if (!permisos.puede(req.user?.role, "venderACredito")) {
+  const b = req.body || {};
+  // Un envio que se paga despues (transferencia o contra entrega) lo puede
+  // registrar cualquiera que venda; el credito comun sigue siendo del gerente
+  const esEnvio = !!(b.envio && b.envio.activo);
+  if (!esEnvio && !permisos.puede(req.user?.role, "venderACredito")) {
     return res.status(403).json({ error: "No tenés permisos para vender a crédito" });
   }
-  const b = req.body || {};
   const dias = parseInt(b.credit_days, 10);
   if (!b.customer_id) return res.status(400).json({ error: "Elegí el cliente" });
   if (!(dias >= 1 && dias <= PLAZO_MAXIMO)) return res.status(400).json({ error: "Elegí el plazo del crédito" });
@@ -113,6 +116,7 @@ router.post("/sales", async (req, res) => {
     if (!cliente) fallar(400, "El cliente no existe");
 
     const lineas = await agregarGarantias(client, leerItems(b.items));
+    const envio = leerEnvio(b.envio);
     const total = redondear(lineas.reduce((s, i) => s + i.total, 0));
     const entregas = [];
     for (const p of (Array.isArray(b.pagos) ? b.pagos : [])) entregas.push(await leerCobro(client, p, b.cash_register_id));
@@ -131,6 +135,17 @@ router.post("/sales", async (req, res) => {
       [numero, String(cliente.id), cliente.name, cliente.phone || "", (b.vehicle || "").trim(),
        JSON.stringify(lineas), lineas.length, total, dias, b.cash_register_id || null, (b.notes || "").trim() || null, usuario.nombre, hoy()]
     );
+
+    await guardarEnvio(client, venta.id, envio);
+    // La ficha del cliente se completa con lo que le falte del envio
+    if (envio) {
+      await client.query(
+        `UPDATE customers SET address = COALESCE(NULLIF(address, ''), $2), department = COALESCE(NULLIF(department, ''), $3),
+           locality = COALESCE(NULLIF(locality, ''), $4), tax_id = COALESCE(NULLIF(tax_id, ''), NULLIF($5, '')), updated_at = NOW()
+         WHERE id = $1`,
+        [cliente.id, envio.ship_address, envio.ship_department, envio.ship_locality || null, envio.ship_doc]
+      );
+    }
 
     await descontarStock(client, lineas, numero, `Venta a crédito a ${cliente.name}`);
 

@@ -1,7 +1,7 @@
 const router = require("express").Router();
 const {
   redondear, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
-  leerItems, descontarStock, agregarGarantias, leerMedioDePago, cajaAbierta,
+  leerItems, descontarStock, agregarGarantias, leerEnvio, guardarEnvio, leerMedioDePago, cajaAbierta,
 } = require("../lib/ventas");
 
 /**
@@ -24,6 +24,7 @@ router.post("/direct", async (req, res) => {
     if (!caja) fallar(409, "No hay caja abierta: abrila antes de registrar una venta");
 
     const lineas = await agregarGarantias(client, leerItems(b.items));
+    const envio = leerEnvio(b.envio);
     const total = redondear(lineas.reduce((s, i) => s + i.total, 0));
     // Antes de los descuentos por volumen: subtotal - descuento = total
     const subtotal = redondear(lineas.reduce((s, i) => s + i.quantity * i.unit_price, 0));
@@ -63,6 +64,9 @@ router.post("/direct", async (req, res) => {
        (b.notes || "").trim() || null, usuario.nombre, subtotal, redondear(subtotal - total)]
     );
 
+    const conEnvio = await guardarEnvio(client, venta.id, envio);
+    if (conEnvio) Object.assign(venta, conEnvio);
+
     await descontarStock(client, lineas, numero, b.origen === "pos" ? "Punto de Venta" : "Venta directa");
 
     // Un pago de la caja por cada forma de pago, como hacen las ordenes
@@ -93,6 +97,17 @@ router.post("/direct", async (req, res) => {
     return venta;
   }, "Sales");
   if (id) res.status(201).json(id);
+});
+
+// PUT /api/sales/:id/envio — corregir los datos del envio (o agregarlo) despues de vender
+router.put("/:id/envio", async (req, res) => {
+  const venta = await enTransaccion(res, async (client) => {
+    const { rows } = await client.query("SELECT id FROM sales WHERE id::text = $1 FOR UPDATE", [req.params.id]);
+    if (!rows[0]) fallar(404, "La venta no existe");
+    const envio = leerEnvio({ ...(req.body || {}), activo: true });
+    return guardarEnvio(client, rows[0].id, envio);
+  }, "Sales");
+  if (venta) res.json(venta);
 });
 
 module.exports = router;
