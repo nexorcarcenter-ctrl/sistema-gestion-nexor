@@ -35,7 +35,9 @@ function ServiceCard({ service, index, products, onUpdate, onRemove }) {
       quantity: 1,
       cost_price: product.costPrice || product.cost_price || 0,
       sale_price: product.unitPrice || product.unit_price || 0,
-      max_stock: Number(product.stockQuantity || product.stock_quantity) || 0
+      max_stock: Number(product.stockQuantity || product.stock_quantity) || 0,
+      // Copia de la garantía del producto, para el certificado de la orden
+      warranty_months: Number(product.warrantyMonths || product.warranty_months) || null,
     };
     const updated = [...service.products, newProduct];
     const productsTotal = updated.reduce((s, p) => s + (Number(p.sale_price) || 0) * (Number(p.quantity) || 1), 0);

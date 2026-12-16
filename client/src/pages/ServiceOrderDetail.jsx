@@ -7,17 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import PaymentDialog from "@/components/PaymentDialog";
 import { InspectionPreview } from "@/components/CarInspectionCanvas";
+import PolizaGarantia from "@/components/PolizaGarantia";
+import { Product } from "@/entities/Product";
+import { imprimirDocumento } from "@/lib/imprimir";
 
 import {
   ArrowLeft, Pencil, Car, User, Wrench,
   Package, Clock, CheckCircle, XCircle, Printer, DollarSign,
   Banknote, CreditCard, ArrowLeftRight, Plus, ClipboardCheck, CalendarDays,
-  LogOut, MessageCircle
+  LogOut, MessageCircle, ShieldCheck
 } from "lucide-react";
 
 const formatCurrency = (n) => `$ ${Number(n || 0).toLocaleString("es-UY", { minimumFractionDigits: 0 })}`;
 const formatUSD = (n) => `US$ ${Number(n || 0).toLocaleString("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const formatDate = (d) => d ? new Date(d + "T00:00:00").toLocaleDateString("es-UY") : "-";
+// Las columnas DATE llegan como "2026-12-16T00:00:00.000Z": se usa solo el día
+const formatDate = (d) => d ? new Date(String(d).slice(0, 10) + "T00:00:00").toLocaleDateString("es-UY") : "-";
 const formatDateTime = (d) => d ? new Date(d).toLocaleString("es-UY", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "-";
 
 const STATUS_CONFIG = {
@@ -48,6 +52,9 @@ export default function ServiceOrderDetail() {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showPaymentDialog, setShowPaymentDialog] = useState(false);
   const [warrantyPeriod, setWarrantyPeriod] = useState("12");
+  // Garantía de los productos usados que no la tienen copiada en la orden
+  // (órdenes cargadas antes de que existiera): se lee del producto
+  const [garantiaProductos, setGarantiaProductos] = useState({});
   const [error, setError] = useState(null);
 
   const loadData = async () => {
@@ -59,6 +66,18 @@ export default function ServiceOrderDetail() {
       ]);
       setOrder(orderData);
       setPayments(paymentData);
+      if (Number(orderData.warrantyMonths) > 0) setWarrantyPeriod(String(orderData.warrantyMonths));
+      const sinGarantia = [...new Set(JSON.parse(orderData.services || "[]")
+        .flatMap(s => s.products || [])
+        .filter(p => p.product_id && p.warranty_months == null)
+        .map(p => p.product_id))];
+      if (sinGarantia.length) {
+        Promise.all(sinGarantia.map(id => Product.get(id).catch(() => null))).then(prods => {
+          const m = {};
+          prods.forEach((pr, i) => { if (pr) m[sinGarantia[i]] = Number(pr.warrantyMonths || pr.warranty_months) || 0; });
+          setGarantiaProductos(m);
+        });
+      }
       setLoading(false);
     } catch {
       setError("Error al cargar datos");
@@ -77,6 +96,15 @@ export default function ServiceOrderDetail() {
   const handlePaymentSaved = (updatedOrder) => {
     setOrder(updatedOrder);
     loadData();
+  };
+
+  const cambiarGarantia = async (v) => {
+    setWarrantyPeriod(v);
+    try {
+      await ServiceOrder.update(orderId, { warranty_months: Number(v) });
+    } catch {
+      setError("No se pudo guardar el plazo de garantía");
+    }
   };
 
   const handleWhatsApp = () => {
@@ -100,6 +128,17 @@ export default function ServiceOrderDetail() {
   const inspectionData = order.inspectionData ? JSON.parse(order.inspectionData) : null;
   const paymentStatusCfg = PAYMENT_STATUS_CONFIG[order.paymentStatus || "unpaid"];
   const remaining = (order.totalSale || 0) - (order.paidAmount || 0);
+
+  // Productos usados en la orden, juntos (el mismo producto en dos servicios
+  // va en un solo renglón), con su garantía
+  const productosUsados = Object.values(services.flatMap(s => s.products || []).reduce((acc, p) => {
+    const k = p.product_id || p.product_name;
+    const meses = p.warranty_months ?? garantiaProductos[p.product_id] ?? 0;
+    if (acc[k]) acc[k].quantity += Number(p.quantity) || 1;
+    else acc[k] = { product_name: p.product_name, quantity: Number(p.quantity) || 1, warranty_months: meses };
+    return acc;
+  }, {}));
+  const ordenGarantia = { ...order, servicios: services.map(s => s.service_name) };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -174,7 +213,7 @@ export default function ServiceOrderDetail() {
           <div className="flex items-center gap-1 print:hidden">
             <select
               value={warrantyPeriod}
-              onChange={e => setWarrantyPeriod(e.target.value)}
+              onChange={e => cambiarGarantia(e.target.value)}
               className="h-8 px-2 rounded-md border border-slate-200 bg-white text-xs text-slate-600"
               title="Plazo de garantía"
             >
@@ -183,6 +222,9 @@ export default function ServiceOrderDetail() {
               <option value="12">Garantía 1 año</option>
             </select>
           </div>
+          <Button variant="outline" size="sm" onClick={() => imprimirDocumento("garantia", "A4")}>
+            <ShieldCheck className="h-4 w-4 mr-1" />Imprimir garantía
+          </Button>
           <Button variant="outline" size="sm" onClick={() => window.print()}>
             <Printer className="h-4 w-4 mr-1" />Imprimir
           </Button>
@@ -507,10 +549,12 @@ export default function ServiceOrderDetail() {
       </div>
 
 
-      {/* Póliza de Garantía - solo visible al imprimir */}
-      <div className="hidden print:block print:break-before-page">
-        <img src={`/garantia-${warrantyPeriod}.png`} alt="Póliza de Garantía" style={{ width: "100%", display: "block" }} />
+      {/* Certificado de garantía: sale en la hoja siguiente al imprimir la orden
+          completa ("Imprimir"); "Imprimir garantía" lo imprime solo */}
+      <div className="hidden print:block print:break-before-page" style={{ zoom: 0.9 }}>
+        <PolizaGarantia orden={ordenGarantia} manoDeObra={warrantyPeriod} items={productosUsados} enLinea />
       </div>
+      <PolizaGarantia orden={ordenGarantia} manoDeObra={warrantyPeriod} items={productosUsados} />
 
       <PaymentDialog
         open={showPaymentDialog}
