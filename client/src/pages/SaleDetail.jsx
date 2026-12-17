@@ -10,7 +10,7 @@ import { Sale } from "@/entities/Sale";
 import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag } from "lucide-react";
 import EtiquetaEnvio from "../components/EtiquetaEnvio";
 import EnvioForm from "../components/EnvioForm";
-import { envioDeVenta, envioCompleto, saldoVenta, ENVIO_VACIO } from "../lib/envio";
+import { envioDeVenta, envioCompleto, saldoVenta, cobroEnvio, ENVIO_VACIO } from "../lib/envio";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import PolizaGarantia from "../components/PolizaGarantia";
 import { itemsConGarantia } from "../lib/garantia";
@@ -187,9 +187,11 @@ export default function SaleDetail() {
                   <div className="flex flex-wrap gap-2 pt-1">
                     {sale.ship_agency && <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_agency}</span>}
                     <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_packages || 1} {Number(sale.ship_packages) > 1 ? "bultos" : "bulto"}</span>
-                    {saldoVenta(ventaActual) > 0
-                      ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-100 text-amber-800">Etiqueta: cobrar {fmtPesos(saldoVenta(ventaActual))}</span>
-                      : <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Etiqueta: pagado</span>}
+                    {cobroEnvio(ventaActual) === "reembolso"
+                      ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-100 text-amber-800">Contra reembolso: {fmtPesos(saldoVenta(ventaActual))}</span>
+                      : cobroEnvio(ventaActual) === "noCobrar"
+                        ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-sky-100 text-sky-800">Paga directo · etiqueta «no cobrar»</span>
+                        : <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Etiqueta: pagado</span>}
                   </div>
                   {sale.ship_notes && <p className="text-xs text-slate-500 pt-1">Nota: {sale.ship_notes}</p>}
                 </>
@@ -213,7 +215,7 @@ export default function SaleDetail() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>{conEnvio ? "Corregir envío" : "Agregar envío"}</DialogTitle></DialogHeader>
           {guardarEnvio.error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{guardarEnvio.error.message}</div>}
-          {editandoEnvio && <EnvioForm envio={editandoEnvio} onChange={setEditandoEnvio} />}
+          {editandoEnvio && <EnvioForm envio={editandoEnvio} onChange={setEditandoEnvio} conCobro={saldoVenta(ventaActual) > 0} />}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setEditandoEnvio(null)}>Cancelar</Button>
             <Button className="bg-[#E8461E] hover:bg-[#c73a15]" disabled={!editandoEnvio || !envioCompleto(editandoEnvio) || guardarEnvio.isPending} onClick={() => guardarEnvio.mutate(editandoEnvio)}>

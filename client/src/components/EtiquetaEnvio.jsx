@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import moment from "moment";
-import { saldoVenta } from "../lib/envio";
+import { saldoVenta, cobroEnvio } from "../lib/envio";
 
 /**
  * Etiqueta de envío de 10×15 cm, una por bulto ("Bulto 1/2", "2/2").
@@ -41,6 +41,9 @@ const CSS = `
 .etq-nx .cobro { flex:1; text-align:center; }
 .etq-nx .cobro.cobrar { background:#000; color:#fff; }
 .etq-nx .cobro.cobrar b { font-size:17pt; font-weight:800; }
+.etq-nx .cobro.cobrar .r { font-size:6pt; letter-spacing:.1em; }
+.etq-nx .cobro.nocobrar b { font-size:14pt; font-weight:800; letter-spacing:.04em; }
+.etq-nx .cobro.nocobrar .r { font-size:5.5pt; letter-spacing:.06em; margin-top:.8mm; }
 .etq-nx .cobro.pagado b { font-size:15pt; font-weight:800; letter-spacing:.08em; }
 .etq-nx .qrbox { flex:0 0 25mm; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; }
 .etq-nx .qrbox img { width:21mm; height:21mm; display:block; image-rendering:pixelated; }
@@ -68,6 +71,7 @@ export default function EtiquetaEnvio({ venta }) {
   if (!venta?.shipping) return null;
   const bultos = Math.max(Number(venta.ship_packages) || 1, 1);
   const saldo = saldoVenta(venta);
+  const cobro = cobroEnvio(venta);
   const depto = venta.ship_department || "";
   const nombre = venta.ship_name || "";
   const agencia = venta.ship_agency || "";
@@ -102,8 +106,8 @@ export default function EtiquetaEnvio({ venta }) {
           {venta.ship_notes && <div className="nota"><span className="r">Nota</span>{venta.ship_notes}</div>}
           <div className="fila">
             <div className="caja agencia"><span className="r">Agencia</span><b style={{ fontSize: tamAgencia(agencia) }}>{agencia || "—"}</b></div>
-            {saldo > 0
-              ? <div className="caja cobro cobrar"><span className="r">Cobrar</span><b>{fmt(saldo)}</b></div>
+            {cobro === "reembolso" ? <div className="caja cobro cobrar"><span className="r">Contra reembolso</span><b>{fmt(saldo)}</b></div>
+              : cobro === "noCobrar" ? <div className="caja cobro nocobrar"><b>NO COBRAR</b><span className="r">Paga directo a Nexor</span></div>
               : <div className="caja cobro pagado"><b>PAGADO</b></div>}
             <div className="qrbox">{qr && <img src={qr} alt="" />}<span className="r">Ver venta</span></div>
           </div>

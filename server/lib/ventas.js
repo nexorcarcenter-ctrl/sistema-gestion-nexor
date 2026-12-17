@@ -140,6 +140,9 @@ function leerEnvio(e) {
     ship_address: t(e.direccion, 400), ship_department: t(e.departamento, 60), ship_locality: t(e.localidad, 80),
     ship_agency: t(e.agencia, 40), ship_notes: t(e.nota, 110),
     ship_packages: Math.min(Math.max(parseInt(e.bultos, 10) || 1, 1), 20),
+    // Contra reembolso: cobra la agencia al entregar. Solo tiene sentido en
+    // ventas que quedan debiendo; la venta de contado lo pone en false.
+    ship_cod: !!e.contraReembolso,
   };
   if (!envio.ship_name) fallar(400, "Falta el nombre del destinatario del envío");
   if (!envio.ship_address) fallar(400, "Falta la dirección del envío");

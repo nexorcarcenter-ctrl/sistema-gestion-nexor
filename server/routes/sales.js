@@ -25,6 +25,7 @@ router.post("/direct", async (req, res) => {
 
     const lineas = await agregarGarantias(client, leerItems(b.items));
     const envio = leerEnvio(b.envio);
+    if (envio) envio.ship_cod = false; // de contado ya está pago: no cobra la agencia
     const total = redondear(lineas.reduce((s, i) => s + i.total, 0));
     // Antes de los descuentos por volumen: subtotal - descuento = total
     const subtotal = redondear(lineas.reduce((s, i) => s + i.quantity * i.unit_price, 0));
@@ -102,9 +103,10 @@ router.post("/direct", async (req, res) => {
 // PUT /api/sales/:id/envio — corregir los datos del envio (o agregarlo) despues de vender
 router.put("/:id/envio", async (req, res) => {
   const venta = await enTransaccion(res, async (client) => {
-    const { rows } = await client.query("SELECT id FROM sales WHERE id::text = $1 FOR UPDATE", [req.params.id]);
+    const { rows } = await client.query("SELECT id, payment_type FROM sales WHERE id::text = $1 FOR UPDATE", [req.params.id]);
     if (!rows[0]) fallar(404, "La venta no existe");
     const envio = leerEnvio({ ...(req.body || {}), activo: true });
+    if (rows[0].payment_type !== "credito") envio.ship_cod = false;
     return guardarEnvio(client, rows[0].id, envio);
   }, "Sales");
   if (venta) res.json(venta);

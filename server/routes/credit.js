@@ -206,7 +206,7 @@ router.get("/receivables", async (req, res) => {
   try {
     const { rows } = await pool.query(`
       SELECT id, sale_number, customer_id, customer_name, customer_phone, sale_date, due_date, credit_days,
-             total, COALESCE(paid_amount, 0) AS paid_amount, total - COALESCE(paid_amount, 0) AS saldo,
+             shipping, ship_cod, ship_agency, total, COALESCE(paid_amount, 0) AS paid_amount, total - COALESCE(paid_amount, 0) AS saldo,
              payment_status, (due_date - $1::date) AS dias_para_vencer
       FROM sales
       WHERE payment_type = 'credito' AND status = 'completed' AND payment_status <> 'paid'
@@ -257,7 +257,7 @@ router.get("/customers/:id", async (req, res) => {
     const { rows: c } = await pool.query("SELECT * FROM customers WHERE id::text = $1", [id]);
     if (!c[0]) return res.status(404).json({ error: "Cliente no encontrado" });
     const { rows: ventas } = await pool.query(`
-      SELECT id, sale_number, sale_date, due_date, credit_days, total, COALESCE(paid_amount, 0) AS paid_amount,
+      SELECT id, sale_number, sale_date, due_date, credit_days, ship_cod, ship_agency, total, COALESCE(paid_amount, 0) AS paid_amount,
              total - COALESCE(paid_amount, 0) AS saldo, payment_status, items_count
       FROM sales WHERE customer_id = $1 AND payment_type = 'credito' AND status = 'completed'
       ORDER BY sale_date DESC

@@ -7,7 +7,9 @@ import { DEPARTAMENTOS, AGENCIAS } from "../lib/envio";
  * Datos del envío a domicilio: destinatario, dirección, agencia y bultos.
  * Lo usan la venta nueva y el detalle de la venta (para corregirlo).
  */
-export default function EnvioForm({ envio, onChange }) {
+// conCobro: muestra la casilla de contra reembolso (al corregir el envío de
+// una venta que todavía debe)
+export default function EnvioForm({ envio, onChange, conCobro = false }) {
   const set = (k, v) => onChange({ ...envio, [k]: v });
   const campo = (k, etiqueta, props = {}) => (
     <div>
@@ -39,6 +41,12 @@ export default function EnvioForm({ envio, onChange }) {
       </div>
       {campo("bultos", "Bultos", { type: "number", min: 1, max: 20, onChange: (e) => set("bultos", Math.min(Math.max(parseInt(e.target.value, 10) || 1, 1), 20)) })}
       <div className="col-span-2">{campo("nota", "Nota para el envío", { placeholder: "Ej: Frágil. Llamar antes de entregar.", maxLength: 110 })}</div>
+      {conCobro && (
+        <label className="col-span-2 flex items-start gap-2 text-sm cursor-pointer">
+          <input type="checkbox" checked={!!envio.contraReembolso} onChange={(e) => set("contraReembolso", e.target.checked)} className="h-4 w-4 mt-0.5 accent-[#E8461E]" />
+          <span><b>Contra reembolso</b> <span className="text-slate-500 text-xs">· la agencia cobra el saldo al entregar. Sin marcar, la etiqueta dice «NO COBRAR».</span></span>
+        </label>
+      )}
       <p className="col-span-2 text-[11px] text-slate-400">La etiqueta no dice qué productos van en la caja.</p>
     </div>
   );

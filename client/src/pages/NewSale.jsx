@@ -52,7 +52,8 @@ export default function NewSale() {
   // Venta a crédito: cliente con ficha, plazo, y lo que se cobra ahora es una entrega
   const puedeCredito = puede(rolDelToken(), "venderACredito");
   const [condicion, setCondicion] = useState("contado");
-  const esCredito = condicion === "credito";
+  // Con envío hay una tercera: "reembolso" (a crédito, pero cobra la agencia)
+  const esCredito = condicion === "credito" || condicion === "reembolso";
   const [clientes, setClientes] = useState([]);
   const [cliente, setCliente] = useState(null);
   const [buscarCliente, setBuscarCliente] = useState("");
@@ -74,11 +75,12 @@ export default function NewSale() {
   const activarEnvio = (activo) => {
     setEnvio((e) => (activo ? completarEnvio({ ...e, activo }, cliente) : { ...e, activo }));
     if (!activo && !puedeCredito) setCondicion("contado");
+    else if (!activo && condicion === "reembolso") setCondicion("credito");
   };
   const elegirCondicion = (v) => {
     setCondicion(v);
     // Un envío que se paga después se cobra en días, no en un mes
-    if (v === "credito" && envio.activo) setPlazo(7);
+    if (v !== "contado" && envio.activo) setPlazo(7);
   };
 
   const [saving, setSaving] = useState(false);
@@ -228,7 +230,7 @@ export default function NewSale() {
         items: cartItems.map(i => ({ product_id: i.product_id, product_name: i.product_name, sku: i.sku, quantity: i.quantity, unit_price: i.unit_price })),
         pagos: payments.map(p => ({ method_id: p.method_id, amount: p.amount, exchange_rate: p.currency === "USD" ? parseFloat(exchangeRate) || 0 : 1 })),
         cash_register_id: cashRegister?.id || null,
-        envio: envio.activo ? envio : undefined,
+        envio: envio.activo ? { ...envio, contraReembolso: condicion === "reembolso" } : undefined,
       });
       setSaved(true);
       setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
@@ -253,7 +255,7 @@ export default function NewSale() {
         items: cartItems.map(i => ({ product_id: i.product_id, product_name: i.product_name, sku: i.sku, quantity: i.quantity, unit_price: i.unit_price })),
         pagos: payments.map(p => ({ method_id: p.method_id, amount: p.amount, exchange_rate: p.currency === "USD" ? parseFloat(exchangeRate) || 0 : 1 })),
         cash_register_id: cashRegister?.id,
-        envio: envio.activo ? envio : undefined,
+        envio: envio.activo ? { ...envio, contraReembolso: condicion === "reembolso" } : undefined,
       });
       setSaved(true);
       setTimeout(() => navigate(createPageUrl("SaleDetail") + "?id=" + venta.id + "&nueva=1"), 900);
@@ -463,8 +465,8 @@ export default function NewSale() {
           <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             {(puedeCredito || envio.activo) && (
               <div className="flex gap-1 bg-slate-100 rounded-lg p-1 mb-3">
-                {(envio.activo ? [["contado", "Pagó ahora"], ["credito", "Paga después"]] : [["contado", "Contado"], ["credito", "A crédito"]]).map(([v, e]) => (
-                  <button key={v} onClick={() => elegirCondicion(v)} className={`flex-1 py-1.5 text-sm rounded-md ${condicion === v ? "bg-white shadow-sm font-medium text-slate-900" : "text-slate-500"}`}>{e}</button>
+                {(envio.activo ? [["contado", "Pagó ahora"], ["reembolso", "Contra reembolso"], ["credito", "Paga después"]] : [["contado", "Contado"], ["credito", "A crédito"]]).map(([v, e]) => (
+                  <button key={v} onClick={() => elegirCondicion(v)} className={`flex-1 py-1.5 px-1 text-sm leading-tight rounded-md ${condicion === v ? "bg-white shadow-sm font-medium text-slate-900" : "text-slate-500"}`}>{e}</button>
                 ))}
               </div>
             )}
@@ -475,7 +477,8 @@ export default function NewSale() {
                   {[...new Set([...PLAZOS_CREDITO, plazo])].sort((a, b) => a - b).map(d => <option key={d} value={d}>{d} días</option>)}
                 </select>
                 <p className="text-[11px] text-slate-500 mt-1">Vence el {new Date(Date.now() + plazo * 86400000).toLocaleDateString("es-UY")}. Cuenta como ingreso a medida que se cobra.</p>
-                {envio.activo && <p className="text-[11px] text-amber-700 mt-1">Queda en Cuentas a cobrar. Cuando llegue la plata (transferencia o contra entrega), registrás el cobro ahí. La etiqueta dice «COBRAR» con lo que falta.</p>}
+                {envio.activo && condicion === "reembolso" && <p className="text-[11px] text-amber-700 mt-1">La agencia le cobra al cliente al entregar. La etiqueta dice «CONTRA REEMBOLSO» con lo que falta. Queda en Cuentas a cobrar hasta que la agencia te gire la plata: ahí registrás el cobro.</p>}
+                {envio.activo && condicion === "credito" && <p className="text-[11px] text-amber-700 mt-1">El cliente te paga directo (por ejemplo, por transferencia): la etiqueta dice «NO COBRAR». Queda en Cuentas a cobrar hasta que registres el pago.</p>}
               </div>
             )}
             <h3 className="font-semibold text-slate-700 mb-3 flex items-center gap-2">
@@ -615,7 +618,7 @@ export default function NewSale() {
               ) : saving ? (
                 "Guardando..."
               ) : (
-                <><ShoppingCart className="h-4 w-4 mr-2" />{esCredito ? (envio.activo ? "Confirmar venta (paga después)" : "Confirmar venta a crédito") : "Confirmar Venta"}</>
+                <><ShoppingCart className="h-4 w-4 mr-2" />{esCredito && !envio.activo ? "Confirmar venta a crédito" : "Confirmar Venta"}</>
               )}
             </Button>
           </div>

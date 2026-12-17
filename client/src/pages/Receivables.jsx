@@ -70,7 +70,9 @@ function ACobrar() {
             return (
               <div key={d.id} className="flex items-center gap-4 p-3 bg-white rounded-lg border border-slate-100">
                 <Link to={createPageUrl("SaleDetail") + "?id=" + d.id} className="flex-1 min-w-0 hover:opacity-80">
-                  <p className="text-sm font-semibold text-slate-900">{d.customer_name} <span className="font-mono font-normal text-slate-500 text-xs">{d.sale_number}</span></p>
+                  <p className="text-sm font-semibold text-slate-900">{d.customer_name} <span className="font-mono font-normal text-slate-500 text-xs">{d.sale_number}</span>
+                    {d.ship_cod && <span className="ml-2 font-sans text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Contra reembolso{d.ship_agency ? ` · ${d.ship_agency}` : ""}</span>}
+                  </p>
                   <p className="text-xs">
                     <span className={v.clase}>{v.texto}</span>
                     <span className="text-slate-400"> · venta del {fmtFecha(d.sale_date)} a {d.credit_days} días{d.paid_amount > 0 ? ` · cobrado ${fmtPesos(d.paid_amount)}` : ""}{d.customer_phone ? ` · ${d.customer_phone}` : ""}</span>
@@ -205,7 +207,7 @@ function FichaCliente({ cliente, onClose }) {
                     return (
                       <Link key={v.id} to={createPageUrl("SaleDetail") + "?id=" + v.id} onClick={onClose} className="flex items-center justify-between gap-2 py-2 px-1 rounded hover:bg-slate-50">
                         <div>
-                          <p className="text-sm font-mono font-semibold">{v.sale_number} {e && <span className={`ml-1 font-sans text-[10px] font-medium px-1.5 py-0.5 rounded ${e.clase}`}>{e.etiqueta}</span>}</p>
+                          <p className="text-sm font-mono font-semibold">{v.sale_number} {e && <span className={`ml-1 font-sans text-[10px] font-medium px-1.5 py-0.5 rounded ${e.clase}`}>{e.etiqueta}</span>}{v.ship_cod && <span className="ml-1 font-sans text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Contra reembolso{v.ship_agency ? ` · ${v.ship_agency}` : ""}</span>}</p>
                           <p className="text-xs text-slate-500">{fmtFecha(v.sale_date)} · vence {fmtFecha(v.due_date)}</p>
                         </div>
                         <div className="text-right">

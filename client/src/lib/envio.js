@@ -12,6 +12,7 @@ export const AGENCIAS = ["DAC", "UES", "Mirtrans", "Correo Uruguayo", "Turil", "
 export const ENVIO_VACIO = {
   activo: false, nombre: "", documento: "", telefono: "", direccion: "",
   departamento: "", localidad: "", agencia: "", bultos: 1, nota: "",
+  contraReembolso: false,
 };
 
 // De las columnas ship_* de una venta al formulario
@@ -19,6 +20,7 @@ export const envioDeVenta = (v) => ({
   activo: true, nombre: v.ship_name || "", documento: v.ship_doc || "", telefono: v.ship_phone || "",
   direccion: v.ship_address || "", departamento: v.ship_department || "", localidad: v.ship_locality || "",
   agencia: v.ship_agency || "", bultos: Number(v.ship_packages) || 1, nota: v.ship_notes || "",
+  contraReembolso: !!v.ship_cod,
 });
 
 export const envioCompleto = (e) => !!(e.nombre?.trim() && e.direccion?.trim() && e.departamento?.trim());
@@ -27,4 +29,12 @@ export const envioCompleto = (e) => !!(e.nombre?.trim() && e.direccion?.trim() &
 export const saldoVenta = (v) => {
   if (!v || v.payment_type !== "credito") return 0;
   return Math.max(Math.round((Number(v.total) - Number(v.paid_amount || 0)) * 100) / 100, 0);
+};
+
+// Qué tiene que hacer la agencia con la plata, según la venta:
+// "reembolso" cobra el saldo al entregar · "noCobrar" el cliente le paga a
+// Nexor directo (transferencia) · "pagado" no queda nada por cobrar
+export const cobroEnvio = (v) => {
+  if (saldoVenta(v) <= 0) return "pagado";
+  return v.ship_cod ? "reembolso" : "noCobrar";
 };
