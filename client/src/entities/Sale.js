@@ -12,4 +12,9 @@ export class Sale extends BaseEntity {
   static async guardarEnvio(id, envio) {
     return apiFetch(`/api/sales/${id}/envio`, { method: "PUT", body: JSON.stringify(envio) });
   }
+
+  // Anular: devuelve el stock y deshace los cobros; la venta queda como anulada
+  static async anular(id, motivo) {
+    return apiFetch(`/api/sales/${id}/cancel`, { method: "POST", body: JSON.stringify({ motivo }) });
+  }
 }

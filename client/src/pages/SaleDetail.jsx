@@ -7,7 +7,8 @@ import { fmtPesos, estadoCobro } from "../components/creditFormat";
 import { fmtFecha } from "../components/purchaseFormat";
 import { useNavigate } from "react-router-dom";
 import { Sale } from "@/entities/Sale";
-import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag } from "lucide-react";
+import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag, Ban } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import EtiquetaEnvio from "../components/EtiquetaEnvio";
 import EnvioForm from "../components/EnvioForm";
 import { envioDeVenta, envioCompleto, saldoVenta, cobroEnvio, ENVIO_VACIO } from "../lib/envio";
@@ -36,6 +37,8 @@ export default function SaleDetail() {
   const [cobrando, setCobrando] = useState(false);
   const [error, setError] = useState("");
   const [editandoEnvio, setEditandoEnvio] = useState(null);
+  const [anulando, setAnulando] = useState(false);
+  const [motivo, setMotivo] = useState("");
   const { data: sale, isLoading } = useQuery({ queryKey: ["sale", saleId], queryFn: () => Sale.get(saleId), enabled: !!saleId });
   const esCredito = sale?.payment_type === "credito";
   // Una venta a crédito se lee con sus cobros (y su id para poder borrarlos)
@@ -44,6 +47,10 @@ export default function SaleDetail() {
   const guardarEnvio = useMutation({
     mutationFn: (envio) => Sale.guardarEnvio(saleId, envio),
     onSuccess: () => { setEditandoEnvio(null); ["sale", "sales"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); },
+  });
+  const anular = useMutation({
+    mutationFn: () => Sale.anular(saleId, motivo),
+    onSuccess: () => { setAnulando(false); setMotivo(""); refrescar(); ["cash-registers", "products", "stock-movements"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); },
   });
   const borrarCobro = useMutation({
     mutationFn: (pagoId) => Credito.borrarCobro(saleId, pagoId),
@@ -62,6 +69,8 @@ export default function SaleDetail() {
   // La etiqueta usa lo cobrado al día (credito trae los cobros recientes)
   const ventaActual = { ...sale, ...(credito || {}) };
   const conEnvio = !!sale.shipping;
+  const anulada = sale.status === "cancelled";
+  const puedeAnular = !anulada && sale.sale_type !== "with_service" && puede(rolDelToken(), "anularVentas");
 
   return (
     <div className="space-y-6">
@@ -77,8 +86,21 @@ export default function SaleDetail() {
         {/* Siempre se puede imprimir: sin productos con garantía sale con renglones para completar a mano */}
         <Button variant="outline" onClick={() => imprimirDocumento("garantia", "A4")}><ShieldCheck className="h-4 w-4 mr-2" />Imprimir garantía</Button>
         <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4 mr-2" />{t("printReceipt")}</Button>
+        {puedeAnular && (
+          <Button variant="outline" className="border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700" onClick={() => setAnulando(true)}><Ban className="h-4 w-4 mr-2" />Anular venta</Button>
+        )}
       </div>
-      {recienVendida && (
+      {anulada && (
+        <div className="flex items-start gap-3 bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
+          <Ban className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+          <div>
+            <p><b>Venta anulada</b>{sale.cancelled_at ? ` el ${moment(sale.cancelled_at).format("DD/MM/YYYY [a las] HH:mm")}` : ""}{sale.cancelled_by ? ` por ${sale.cancelled_by}` : ""}.</p>
+            {sale.cancel_reason && <p>Motivo: {sale.cancel_reason}</p>}
+            <p className="text-xs text-red-700/80 mt-0.5">El stock volvió al inventario y la plata se descontó de la caja. No cuenta en reportes ni en Cuentas a cobrar.</p>
+          </div>
+        </div>
+      )}
+      {recienVendida && !anulada && (
         <div className="print:hidden flex flex-wrap items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
           <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
           <p className="text-sm text-emerald-800 flex-1 min-w-[12rem]">
@@ -149,7 +171,7 @@ export default function SaleDetail() {
                 </div>
                 {error && <p className="text-xs text-red-600">{error}</p>}
                 {saldo > 0.009 && (
-                  <Button className="w-full bg-[#E8461E] hover:bg-[#c73a15] mt-2" onClick={() => setCobrando(true)}><Wallet className="h-4 w-4 mr-2" />Cobrar</Button>
+                  <Button className="w-full bg-[#E8461E] hover:bg-[#c73a15] mt-2" disabled={anulada} onClick={() => setCobrando(true)}><Wallet className="h-4 w-4 mr-2" />Cobrar</Button>
                 )}
                 <p className="text-[11px] text-slate-400">Cuenta como ingreso a medida que se cobra.</p>
               </CardContent>
@@ -212,6 +234,28 @@ export default function SaleDetail() {
           )}
         </div>
       </div>
+      <Dialog open={anulando} onOpenChange={(o) => { if (!o) { setAnulando(false); anular.reset(); } }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Anular la venta {sale.sale_number}</DialogTitle></DialogHeader>
+          {anular.error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{anular.error.message}</div>}
+          <div className="text-sm text-slate-600 space-y-2">
+            <p>La venta no se borra: queda en el historial marcada como <b>anulada</b> y deja de contar en reportes, caja y Cuentas a cobrar.</p>
+            <ul className="list-disc pl-5 space-y-1">
+              <li>Los productos vuelven al stock.</li>
+              <li>Si se cobró en la caja de hoy, ese cobro se saca de la caja. Si se cobró en una caja ya cerrada, se registra la devolución en la caja abierta de hoy.</li>
+            </ul>
+            <p className="text-red-600 font-medium">No se puede deshacer.</p>
+          </div>
+          <div>
+            <label className="text-xs text-slate-500">Motivo (opcional)</label>
+            <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} maxLength={300} className="mt-1 text-sm" placeholder="Ej: cargada por error, el cliente se arrepintió…" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAnulando(false)}>Volver</Button>
+            <Button className="bg-red-600 hover:bg-red-700" disabled={anular.isPending} onClick={() => anular.mutate()}>{anular.isPending ? "Anulando…" : "Anular venta"}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!editandoEnvio} onOpenChange={(o) => !o && setEditandoEnvio(null)}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>{conEnvio ? "Corregir envío" : "Agregar envío"}</DialogTitle></DialogHeader>

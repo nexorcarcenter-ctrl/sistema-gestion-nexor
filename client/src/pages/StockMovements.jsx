@@ -15,6 +15,8 @@ const MOVEMENT_STYLES = {
   purchase: { icon: ArrowUpCircle, color: "text-emerald-500", bg: "bg-emerald-50" },
   // Lo que descuenta anular o corregir una compra
   purchase_reversal: { icon: ArrowDownCircle, color: "text-amber-600", bg: "bg-amber-50", label: "anulación compra" },
+  // Lo que devuelve anular una venta
+  sale_cancel: { icon: ArrowUpCircle, color: "text-amber-600", bg: "bg-amber-50", label: "anulación venta" },
   adjustment: { icon: RefreshCw, color: "text-blue-500", bg: "bg-blue-50" },
   return: { icon: ArrowUpCircle, color: "text-amber-500", bg: "bg-amber-50" },
   damage: { icon: ArrowDownCircle, color: "text-red-500", bg: "bg-red-50" },

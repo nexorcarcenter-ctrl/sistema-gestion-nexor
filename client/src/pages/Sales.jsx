@@ -27,6 +27,8 @@ export default function Sales() {
   const [dateFilter, setDateFilter] = useState("today");
   const [typeFilter, setTypeFilter] = useState("all");
   const [expandedRow, setExpandedRow] = useState(null);
+  // Las anuladas no suman en los totales; se pueden mostrar aparte
+  const [verAnuladas, setVerAnuladas] = useState(false);
 
   const { data: sales = [], isLoading: loadingSales } = useQuery({
     queryKey: ["sales"],
@@ -38,8 +40,7 @@ export default function Sales() {
     queryFn: () => PaymentMethod.filter({ is_active: true }, "sort_order", 50),
   });
 
-  const filteredSales = useMemo(() => {
-    return sales.filter((sale) => {
+  const coincide = useMemo(() => (sale) => {
       const saleDate = moment(sale.sale_date || sale.createdAt);
       let matchDate = true;
       if (dateFilter === "today") matchDate = saleDate.isSame(moment(), "day");
@@ -54,9 +55,13 @@ export default function Sales() {
         sale.vehicle?.toLowerCase().includes(search.toLowerCase()) ||
         sale.service_order_number?.toLowerCase().includes(search.toLowerCase());
 
-      return matchDate && matchType && matchSearch && sale.status !== "cancelled";
-    });
-  }, [sales, dateFilter, typeFilter, search]);
+      return matchDate && matchType && matchSearch;
+  }, [dateFilter, typeFilter, search]);
+  const filteredSales = useMemo(() => sales.filter((s) => coincide(s) && s.status !== "cancelled"), [sales, coincide]);
+  const anuladas = useMemo(() => sales.filter((s) => coincide(s) && s.status === "cancelled"), [sales, coincide]);
+  const filas = useMemo(() => (verAnuladas
+    ? [...filteredSales, ...anuladas].sort((a, b) => moment(b.sale_date || b.createdAt).diff(moment(a.sale_date || a.createdAt)))
+    : filteredSales), [verAnuladas, filteredSales, anuladas]);
 
   // Totals per payment method
   const methodTotals = useMemo(() => {
@@ -145,6 +150,11 @@ export default function Sales() {
             </button>
           ))}
         </div>
+        {anuladas.length > 0 && (
+          <button onClick={() => setVerAnuladas((v) => !v)} className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${verAnuladas ? "bg-red-50 border-red-200 text-red-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}>
+            {verAnuladas ? "Ocultar anuladas" : `Ver anuladas (${anuladas.length})`}
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -168,7 +178,7 @@ export default function Sales() {
               </tr>
             </thead>
             <tbody>
-              {filteredSales.length === 0 ? (
+              {filas.length === 0 ? (
                 <tr>
                   <td colSpan={7 + paymentMethods.length} className="text-center py-12 text-slate-400">
                     <ShoppingCart className="h-10 w-10 mx-auto mb-2 opacity-30" />
@@ -176,7 +186,8 @@ export default function Sales() {
                   </td>
                 </tr>
               ) : (
-                filteredSales.map((sale, idx) => {
+                filas.map((sale, idx) => {
+                  const esAnulada = sale.status === "cancelled";
                   const items = JSON.parse(sale.items_json || "[]");
                   const payments = JSON.parse(sale.payments_json || "[]");
                   const isExpanded = expandedRow === sale.id;
@@ -196,23 +207,26 @@ export default function Sales() {
                         key={sale.id}
                         className={`border-b border-slate-100 cursor-pointer transition-colors ${
                           idx % 2 === 0 ? "bg-white" : "bg-slate-50/50"
-                        } hover:bg-[#E8461E]/5/40`}
+                        } ${esAnulada ? "opacity-60" : ""} hover:bg-[#E8461E]/5/40`}
                         onClick={() => setExpandedRow(isExpanded ? null : sale.id)}
                       >
                         <td className="px-3 py-2 text-slate-600 whitespace-nowrap text-xs">{fmtDate(sale.sale_date || sale.createdAt)}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-slate-800">{sale.sale_number}</span>
+                            <span className={`font-semibold text-slate-800 ${esAnulada ? "line-through" : ""}`}>{sale.sale_number}</span>
+                            {esAnulada && (
+                              <Link to={createPageUrl("SaleDetail") + "?id=" + sale.id} onClick={(e) => e.stopPropagation()} className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-medium hover:underline">Anulada</Link>
+                            )}
                             {sale.sale_type === "with_service" && (
                               <span className="text-[10px] bg-[#E8461E]/10 text-[#c73a15] px-1.5 py-0.5 rounded-full font-medium">Servicio</span>
                             )}
-                            {estadoCobro(sale) && (
+                            {!esAnulada && estadoCobro(sale) && (
                               <Link to={createPageUrl("SaleDetail") + "?id=" + sale.id} onClick={(e) => e.stopPropagation()} className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium hover:underline ${estadoCobro(sale).clase}`}>
                                 Crédito · {estadoCobro(sale).etiqueta}
                               </Link>
                             )}
                           </div>
-                          {sale.payment_type === "credito" && sale.payment_status !== "paid" && (
+                          {!esAnulada && sale.payment_type === "credito" && sale.payment_status !== "paid" && (
                             <p className="text-[10px] text-red-600">debe {fmtPesos(Number(sale.total) - Number(sale.paid_amount || 0))}</p>
                           )}
                           {sale.service_order_number && (

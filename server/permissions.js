@@ -36,6 +36,7 @@ const PERMISOS = {
     verModulosEnConstruccion: true,
     gestionarCompras: true,
     venderACredito: true,
+    anularVentas: true,
     archivar: "*",
     eliminar: "*",
   },
@@ -48,6 +49,8 @@ const PERMISOS = {
     gestionarCompras: true,
     // Dejar una venta sin cobrar es una decision del gerente, no del mostrador
     venderACredito: true,
+    // Anular una venta deshace stock y caja: tampoco es del mostrador
+    anularVentas: true,
     archivar: ["products", "suppliers", "customers"],
     eliminar: ["expenses"],
   },
@@ -58,6 +61,7 @@ const PERMISOS = {
     verModulosEnConstruccion: false,
     gestionarCompras: false,
     venderACredito: false,
+    anularVentas: false,
     archivar: [],
     eliminar: [],
   },
