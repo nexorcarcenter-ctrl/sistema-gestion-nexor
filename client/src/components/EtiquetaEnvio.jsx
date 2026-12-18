@@ -11,6 +11,11 @@ import { saldoVenta, cobroEnvio } from "../lib/envio";
  * color. El QR abre la venta en el sistema (uso interno: pide login).
  * No dice qué hay adentro de la caja, a propósito.
  *
+ * Dos cosas separadas, para que el cadete y la agencia no se confundan:
+ * - la franja del FLETE: quién paga el envío (destino / pago) y, si se cargó,
+ *   cuánto cobrar de flete;
+ * - el recuadro del PRODUCTO: pago, contra reembolso (con el monto) o no cobrar.
+ *
  * Se dibuja oculta y solo aparece al imprimir con
  * imprimirDocumento("etiqueta", "100mm 150mm").
  */
@@ -34,7 +39,13 @@ const CSS = `
 .etq-nx .datos { display:flex; gap:6mm; margin-top:.6mm; }
 .etq-nx .datos b { font-size:12pt; }
 .etq-nx .nota { border:.4mm solid #000; border-radius:1.6mm; padding:1.6mm 2.4mm; font-size:9.5pt; line-height:1.2; font-weight:600; max-height:14mm; overflow:hidden; }
-.etq-nx .fila { display:flex; gap:2.4mm; align-items:stretch; height:25mm; margin-top:auto; }
+.etq-nx .flete { margin-top:auto; border:.9mm solid #000; border-radius:1.6mm; padding:1.4mm 3mm; display:flex; align-items:center; justify-content:space-between; gap:3mm; min-height:12mm; }
+.etq-nx .flete .que { font-size:17pt; font-weight:800; letter-spacing:.02em; line-height:1; }
+.etq-nx .flete .quien { font-size:7.5pt; font-weight:600; margin-top:.6mm; }
+.etq-nx .flete .monto { background:#000; color:#fff; border-radius:1.2mm; padding:1.2mm 2.6mm; text-align:center; }
+.etq-nx .flete .monto b { font-size:15pt; font-weight:800; display:block; line-height:1; white-space:nowrap; }
+.etq-nx .flete .monto .r { font-size:5.5pt; }
+.etq-nx .fila { display:flex; gap:2.4mm; align-items:stretch; height:25mm; }
 .etq-nx .caja { border:.4mm solid #000; border-radius:1.6mm; padding:2mm 2.4mm; display:flex; flex-direction:column; justify-content:center; }
 .etq-nx .agencia { flex:0 0 24mm; overflow:hidden; }
 .etq-nx .agencia b { font-weight:800; line-height:1.05; }
@@ -44,13 +55,34 @@ const CSS = `
 .etq-nx .cobro.cobrar .r { font-size:6pt; letter-spacing:.1em; }
 .etq-nx .cobro.nocobrar b { font-size:14pt; font-weight:800; letter-spacing:.04em; }
 .etq-nx .cobro.nocobrar .r { font-size:5.5pt; letter-spacing:.06em; margin-top:.8mm; }
-.etq-nx .cobro.pagado b { font-size:15pt; font-weight:800; letter-spacing:.08em; }
+.etq-nx .cobro.pagado b { font-size:14pt; font-weight:800; letter-spacing:.04em; line-height:1.1; }
 .etq-nx .qrbox { flex:0 0 25mm; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1mm; }
 .etq-nx .qrbox img { width:21mm; height:21mm; display:block; image-rendering:pixelated; }
 .etq-nx .qrbox .r { font-size:6pt; }
 .etq-nx footer { display:flex; justify-content:space-between; align-items:flex-end; border-top:.3mm solid #000; padding-top:1.8mm; font-size:7.5pt; line-height:1.3; }
 .etq-nx .rem b { font-size:10pt; display:block; letter-spacing:.02em; }
 .etq-nx .gracias { text-align:right; font-size:8pt; font-style:italic; }
+/* Compacta: cuando hay mucho texto (dirección larga, nombre en dos líneas,
+   nota) todo se achica un poco para que entre en los 150 mm sin cortar nada */
+.etq-nx.compacta { gap:1.5mm; padding:4mm 5mm; }
+.etq-nx.compacta header { padding-bottom:1.4mm; }
+.etq-nx.compacta .destino { padding:1.4mm 3mm 1.6mm; }
+.etq-nx.compacta .depto { font-size:22pt !important; }
+.etq-nx.compacta .localidad { font-size:11pt; margin-top:.4mm; }
+.etq-nx.compacta .dest { gap:.8mm; }
+.etq-nx.compacta .nombre { font-size:14pt !important; }
+.etq-nx.compacta .dir { font-size:10.5pt; max-height:13.5mm; }
+.etq-nx.compacta .datos b { font-size:11pt; }
+.etq-nx.compacta .nota { font-size:8.5pt; padding:1.2mm 2.2mm; max-height:13.5mm; }
+.etq-nx.compacta .flete { min-height:10mm; padding:1mm 3mm; }
+.etq-nx.compacta .flete .que { font-size:15pt; }
+.etq-nx.compacta .flete .monto { padding:.8mm 2.4mm; }
+.etq-nx.compacta .flete .monto b { font-size:13pt; }
+.etq-nx.compacta .fila { height:21mm; }
+.etq-nx.compacta .qrbox { flex-basis:21mm; }
+.etq-nx.compacta .qrbox img { width:17mm; height:17mm; }
+.etq-nx.compacta footer { padding-top:1.2mm; font-size:7pt; line-height:1.2; }
+.etq-nx.compacta .rem b { font-size:9pt; }
 `;
 
 const fmt = (n) => `$ ${Number(n || 0).toLocaleString("es-UY", { maximumFractionDigits: 0 })}`;
@@ -75,13 +107,19 @@ export default function EtiquetaEnvio({ venta }) {
   const depto = venta.ship_department || "";
   const nombre = venta.ship_name || "";
   const agencia = venta.ship_agency || "";
+  // Cuánto texto lleva (líneas aproximadas): con mucho, va la versión compacta
+  const lineasDir = (venta.ship_address || "").split("\n").reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 40)), 0);
+  const lineasNombre = nombre.length > 24 ? 2 : 1;
+  // La nota suma una línea más por el recuadro y el rótulo
+  const lineasNota = venta.ship_notes ? Math.ceil(venta.ship_notes.length / 55) + 1 : 0;
+  const compacta = lineasDir + lineasNombre + lineasNota + (venta.ship_locality ? 1 : 0) >= 5;
   const fecha = moment(venta.sale_date || venta.created_at || venta.createdAt).format("DD/MM/YYYY");
 
   return createPortal(
     <div className="doc-imprimible" data-doc="etiqueta">
       <style>{CSS}</style>
       {Array.from({ length: bultos }, (_, n) => (
-        <section className="etq-nx" key={n}>
+        <section className={`etq-nx${compacta ? " compacta" : ""}`} key={n}>
           <header>
             <img className="logo" src="/nexor-logo-dark.svg" alt="Nexor" />
             <div className="meta">
@@ -104,11 +142,19 @@ export default function EtiquetaEnvio({ venta }) {
             </div>
           </div>
           {venta.ship_notes && <div className="nota"><span className="r">Nota</span>{venta.ship_notes}</div>}
+          {venta.ship_freight === "pago" ? (
+            <div className="flete"><div><div className="que">FLETE PAGO</div><div className="quien">El envío lo paga Nexor</div></div></div>
+          ) : (
+            <div className="flete">
+              <div><div className="que">FLETE DESTINO</div><div className="quien">El envío lo paga quien recibe</div></div>
+              {Number(venta.ship_freight_amount) > 0 && <div className="monto"><span className="r">Cobrar flete</span><b>{fmt(venta.ship_freight_amount)}</b></div>}
+            </div>
+          )}
           <div className="fila">
             <div className="caja agencia"><span className="r">Agencia</span><b style={{ fontSize: tamAgencia(agencia) }}>{agencia || "—"}</b></div>
-            {cobro === "reembolso" ? <div className="caja cobro cobrar"><span className="r">Contra reembolso</span><b>{fmt(saldo)}</b></div>
-              : cobro === "noCobrar" ? <div className="caja cobro nocobrar"><b>NO COBRAR</b><span className="r">Paga directo a Nexor</span></div>
-              : <div className="caja cobro pagado"><b>PAGADO</b></div>}
+            {cobro === "reembolso" ? <div className="caja cobro cobrar"><span className="r">Producto · contra reembolso</span><b>{fmt(saldo)}</b></div>
+              : cobro === "noCobrar" ? <div className="caja cobro nocobrar"><span className="r">Producto</span><b>NO COBRAR</b></div>
+              : <div className="caja cobro pagado"><span className="r">Producto</span><b>PAGO</b></div>}
             <div className="qrbox">{qr && <img src={qr} alt="" />}<span className="r">Ver venta</span></div>
           </div>
           <footer>

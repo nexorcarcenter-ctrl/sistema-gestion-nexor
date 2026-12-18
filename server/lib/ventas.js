@@ -143,7 +143,16 @@ function leerEnvio(e) {
     // Contra reembolso: cobra la agencia al entregar. Solo tiene sentido en
     // ventas que quedan debiendo; la venta de contado lo pone en false.
     ship_cod: !!e.contraReembolso,
+    // Flete: 'destino' (paga quien recibe) o 'pago' (paga Nexor). El monto es
+    // opcional y solo con flete destino.
+    ship_freight: e.flete === "pago" ? "pago" : "destino",
+    ship_freight_amount: null,
   };
+  const monto = Math.round(Number(String(e.fleteMonto ?? "").replace(",", ".")) * 100) / 100;
+  if (envio.ship_freight === "destino" && monto > 0) {
+    if (monto > 100000) fallar(400, "Revisá el monto del flete");
+    envio.ship_freight_amount = monto;
+  }
   if (!envio.ship_name) fallar(400, "Falta el nombre del destinatario del envío");
   if (!envio.ship_address) fallar(400, "Falta la dirección del envío");
   if (!envio.ship_department) fallar(400, "Falta el departamento del envío");

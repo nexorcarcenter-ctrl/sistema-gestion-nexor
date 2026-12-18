@@ -39,6 +39,23 @@ export default function EnvioForm({ envio, onChange, conCobro = false }) {
         <Input value={envio.agencia} onChange={(e) => set("agencia", e.target.value)} list="agencias-envio" className="mt-1 h-9" placeholder="DAC, UES…" />
         <datalist id="agencias-envio">{AGENCIAS.map((a) => <option key={a} value={a} />)}</datalist>
       </div>
+      <div>
+        <Label className="text-xs">Flete</Label>
+        <div className="mt-1 flex gap-1 bg-slate-100 rounded-lg p-1">
+          {[["destino", "Destino"], ["pago", "Pago"]].map(([v, e]) => (
+            <button key={v} type="button" onClick={() => onChange({ ...envio, flete: v, fleteMonto: v === "pago" ? "" : envio.fleteMonto })}
+              className={`flex-1 py-1 text-sm rounded-md ${(envio.flete || "destino") === v ? "bg-white shadow-sm font-medium text-slate-900" : "text-slate-500"}`}>{e}</button>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-400 mt-1">{(envio.flete || "destino") === "pago" ? "El envío lo paga Nexor (reenvíos, excepciones)." : "El envío lo paga quien recibe."}</p>
+      </div>
+      {(envio.flete || "destino") === "destino" ? (
+        <div>
+          <Label className="text-xs">Monto del flete a cobrar (opcional)</Label>
+          <Input type="number" min={0} step={10} value={envio.fleteMonto ?? ""} onChange={(e) => set("fleteMonto", e.target.value)} className="mt-1 h-9" placeholder="Ej: 150" />
+          <p className="text-[11px] text-slate-400 mt-1">Para la cadetería. Vacío: lo cobra la agencia según su tarifa.</p>
+        </div>
+      ) : <div />}
       {campo("bultos", "Bultos", { type: "number", min: 1, max: 20, onChange: (e) => set("bultos", Math.min(Math.max(parseInt(e.target.value, 10) || 1, 1), 20)) })}
       <div className="col-span-2">{campo("nota", "Nota para el envío", { placeholder: "Ej: Frágil. Llamar antes de entregar.", maxLength: 110 })}</div>
       {conCobro && (

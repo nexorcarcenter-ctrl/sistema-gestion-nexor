@@ -13,6 +13,7 @@ export const ENVIO_VACIO = {
   activo: false, nombre: "", documento: "", telefono: "", direccion: "",
   departamento: "", localidad: "", agencia: "", bultos: 1, nota: "",
   contraReembolso: false,
+  flete: "destino", fleteMonto: "",
 };
 
 // De las columnas ship_* de una venta al formulario
@@ -21,6 +22,8 @@ export const envioDeVenta = (v) => ({
   direccion: v.ship_address || "", departamento: v.ship_department || "", localidad: v.ship_locality || "",
   agencia: v.ship_agency || "", bultos: Number(v.ship_packages) || 1, nota: v.ship_notes || "",
   contraReembolso: !!v.ship_cod,
+  flete: v.ship_freight === "pago" ? "pago" : "destino",
+  fleteMonto: Number(v.ship_freight_amount) > 0 ? String(Number(v.ship_freight_amount)) : "",
 });
 
 export const envioCompleto = (e) => !!(e.nombre?.trim() && e.direccion?.trim() && e.departamento?.trim());

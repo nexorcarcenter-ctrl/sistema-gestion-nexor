@@ -187,11 +187,12 @@ export default function SaleDetail() {
                   <div className="flex flex-wrap gap-2 pt-1">
                     {sale.ship_agency && <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_agency}</span>}
                     <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_packages || 1} {Number(sale.ship_packages) > 1 ? "bultos" : "bulto"}</span>
+                    <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">{sale.ship_freight === "pago" ? "Flete pago (Nexor)" : `Flete destino${Number(sale.ship_freight_amount) > 0 ? ` · cobrar ${fmtPesos(sale.ship_freight_amount)}` : ""}`}</span>
                     {cobroEnvio(ventaActual) === "reembolso"
                       ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-100 text-amber-800">Contra reembolso: {fmtPesos(saldoVenta(ventaActual))}</span>
                       : cobroEnvio(ventaActual) === "noCobrar"
                         ? <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-sky-100 text-sky-800">Paga directo · etiqueta «no cobrar»</span>
-                        : <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Etiqueta: pagado</span>}
+                        : <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Producto pago</span>}
                   </div>
                   {sale.ship_notes && <p className="text-xs text-slate-500 pt-1">Nota: {sale.ship_notes}</p>}
                 </>
