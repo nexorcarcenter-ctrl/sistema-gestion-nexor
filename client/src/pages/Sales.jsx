@@ -5,7 +5,7 @@ import { estadoCobro, fmtPesos } from "../components/creditFormat";
 import { createPageUrl } from "@/utils";
 import { Sale } from "@/entities/Sale";
 import { PaymentMethod } from "@/entities/PaymentMethod";
-import { Search, ShoppingCart, Plus, Wrench, Calendar, ChevronDown, ChevronUp } from "lucide-react";
+import { Search, ShoppingCart, Plus, Wrench, Calendar, ChevronDown, ChevronUp, Truck, ExternalLink } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import moment from "moment";
@@ -213,7 +213,11 @@ export default function Sales() {
                         <td className="px-3 py-2 text-slate-600 whitespace-nowrap text-xs">{fmtDate(sale.sale_date || sale.createdAt)}</td>
                         <td className="px-3 py-2 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
-                            <span className={`font-semibold text-slate-800 ${esAnulada ? "line-through" : ""}`}>{sale.sale_number}</span>
+                            {/* El número abre la venta (ahí se reimprime la etiqueta, la garantía…) */}
+                            <Link to={createPageUrl("SaleDetail") + "?id=" + sale.id} onClick={(e) => e.stopPropagation()} className={`font-semibold text-slate-800 hover:text-[#E8461E] hover:underline ${esAnulada ? "line-through" : ""}`}>{sale.sale_number}</Link>
+                            {sale.shipping && !esAnulada && (
+                              <span title={`Envío${sale.ship_agency ? " por " + sale.ship_agency : ""}`} className="text-slate-400"><Truck className="h-3.5 w-3.5" /></span>
+                            )}
                             {esAnulada && (
                               <Link to={createPageUrl("SaleDetail") + "?id=" + sale.id} onClick={(e) => e.stopPropagation()} className="text-[10px] bg-red-100 text-red-700 px-1.5 py-0.5 rounded-full font-medium hover:underline">Anulada</Link>
                             )}
@@ -271,6 +275,9 @@ export default function Sales() {
                                 ))}
                               </div>
                               {sale.notes && <p className="mt-2 text-slate-500 italic">Nota: {sale.notes}</p>}
+                              <Link to={createPageUrl("SaleDetail") + "?id=" + sale.id} className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-lg bg-[#E8461E] text-white font-medium hover:bg-[#c73a15]">
+                                <ExternalLink className="h-3.5 w-3.5" />Abrir venta{sale.shipping ? " · reimprimir etiqueta" : ""}
+                              </Link>
                             </div>
                           </td>
                         </tr>
