@@ -3,7 +3,64 @@ const permisos = require("../permissions");
 const {
   redondear, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
   leerItems, descontarStock, agregarGarantias, leerEnvio, guardarEnvio, leerMedioDePago, cajaAbierta,
+  hoy, leerCobro, guardarCobro, actualizarEstadoVenta,
 } = require("../lib/ventas");
+
+/**
+ * Cobro de contado de un monto: arma el detalle de las formas de pago para
+ * payments_json. Lo que se entrega de más vuelve en efectivo, en pesos, y se
+ * descuenta del efectivo en pesos (así "formas de pago" en Reportes suma lo
+ * que realmente quedó).
+ */
+function armarPagosContado(pagos, total) {
+  const cobrado = redondear(pagos.reduce((s, p) => s + p.enPesos, 0));
+  if (cobrado < total - 0.009) fallar(400, `Falta cobrar $${redondear(total - cobrado)}`);
+  const vuelto = redondear(cobrado - total);
+  const pagosJson = pagos.map((p) => ({
+    method_id: String(p.metodo.id), method_name: p.metodo.name, type: p.metodo.type,
+    currency: p.moneda, amount: p.monto, exchange_rate: p.tc, amount_uyu: p.enPesos,
+  }));
+  if (vuelto > 0.009) {
+    const efectivo = pagosJson.find((p) => p.type === "cash" && p.currency === "UYU" && p.amount >= vuelto);
+    if (efectivo) {
+      efectivo.amount = redondear(efectivo.amount - vuelto);
+      efectivo.amount_uyu = efectivo.amount;
+      efectivo.vuelto = vuelto;
+    } else {
+      pagosJson.push({ method_id: null, method_name: "Vuelto", type: "cash", currency: "UYU", amount: -vuelto, exchange_rate: 1, amount_uyu: -vuelto });
+    }
+  }
+  const dolares = redondear(pagos.filter((p) => p.moneda === "USD").reduce((s, p) => s + p.monto, 0));
+  return { pagosJson, cobrado, vuelto, dolares };
+}
+
+/**
+ * Guarda un cobro de contado en la caja: un pago por cada forma de pago (la
+ * caja arma el arqueo desde payments), el vuelto en negativo y el contador de
+ * la caja, sumado en la base y no desde una copia de la pantalla.
+ */
+async function registrarPagosContado(client, { venta, caja, pagos, vuelto, dolares, nota, usuario }) {
+  const insertar = (monto, moneda, tipo, metodoId, metodoNombre, tc, enPesos, notas) => client.query(
+    `INSERT INTO payments (sale_id, order_number, cash_register_id, customer_name, amount, currency, payment_method,
+       payment_method_id, payment_method_name, exchange_rate, amount_uyu_equivalent, paid_at, payment_date, notes,
+       created_by, created_by_name)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()::text,(NOW() AT TIME ZONE 'America/Montevideo')::date,$12,$13,$14)`,
+    [String(venta.id), venta.sale_number, caja, venta.customer_name || null, monto, moneda, tipo, metodoId, metodoNombre,
+     tc, enPesos, notas, usuario.id, usuario.nombre]
+  );
+  for (const p of pagos) {
+    await insertar(p.monto, p.moneda, p.metodo.type, String(p.metodo.id), p.metodo.name, p.tc, p.enPesos, nota);
+  }
+  if (vuelto > 0.009) {
+    await insertar(-vuelto, "UYU", "cash", null, "Vuelto", 1, -vuelto, `Vuelto de ${venta.sale_number}`);
+  }
+  const pesos = redondear(pagos.filter((p) => p.moneda === "UYU").reduce((s, p) => s + p.monto, 0));
+  const dolaresEnPesos = redondear(pagos.filter((p) => p.moneda === "USD").reduce((s, p) => s + p.enPesos, 0));
+  await client.query(
+    "UPDATE cash_registers SET total_uyu = COALESCE(total_uyu, 0) + $1, total_usd = COALESCE(total_usd, 0) + $2, updated_at = NOW() WHERE id::text = $3",
+    [redondear(pesos + dolaresEnPesos - vuelto), dolares, caja]
+  );
+}
 
 /**
  * Venta directa de contado.
@@ -32,29 +89,9 @@ router.post("/direct", async (req, res) => {
     const subtotal = redondear(lineas.reduce((s, i) => s + i.quantity * i.unit_price, 0));
     const pagos = [];
     for (const p of (Array.isArray(b.pagos) ? b.pagos : [])) pagos.push(await leerMedioDePago(client, p));
-    const cobrado = redondear(pagos.reduce((s, p) => s + p.enPesos, 0));
-    if (cobrado < total - 0.009) fallar(400, `Falta cobrar $${redondear(total - cobrado)}`);
-    // Lo que se entrego de mas vuelve en efectivo, en pesos
-    const vuelto = redondear(cobrado - total);
+    const { pagosJson, cobrado, vuelto, dolares } = armarPagosContado(pagos, total);
 
     const numero = await siguienteNumeroVenta(client);
-    const pagosJson = pagos.map((p) => ({
-      method_id: String(p.metodo.id), method_name: p.metodo.name, type: p.metodo.type,
-      currency: p.moneda, amount: p.monto, exchange_rate: p.tc, amount_uyu: p.enPesos,
-    }));
-    // En el detalle de la venta el vuelto se descuenta del efectivo en pesos:
-    // asi "formas de pago" en Reportes suma lo que realmente quedo
-    if (vuelto > 0.009) {
-      const efectivo = pagosJson.find((p) => p.type === "cash" && p.currency === "UYU" && p.amount >= vuelto);
-      if (efectivo) {
-        efectivo.amount = redondear(efectivo.amount - vuelto);
-        efectivo.amount_uyu = efectivo.amount;
-        efectivo.vuelto = vuelto;
-      } else {
-        pagosJson.push({ method_id: null, method_name: "Vuelto", type: "cash", currency: "UYU", amount: -vuelto, exchange_rate: 1, amount_uyu: -vuelto });
-      }
-    }
-    const dolares = redondear(pagos.filter((p) => p.moneda === "USD").reduce((s, p) => s + p.monto, 0));
     const { rows: [venta] } = await client.query(
       `INSERT INTO sales (sale_number, sale_date, sale_type, customer_name, customer_phone, vehicle, items_json, items_count,
          payments_json, total_uyu, total_usd, total, subtotal, discount_amount, payment_type, paid_amount, payment_status,
@@ -72,30 +109,7 @@ router.post("/direct", async (req, res) => {
     await descontarStock(client, lineas, numero, b.origen === "pos" ? "Punto de Venta" : "Venta directa");
 
     // Un pago de la caja por cada forma de pago, como hacen las ordenes
-    const insertar = (monto, moneda, tipo, metodoId, metodoNombre, tc, enPesos, nota) => client.query(
-      `INSERT INTO payments (sale_id, order_number, cash_register_id, customer_name, amount, currency, payment_method,
-         payment_method_id, payment_method_name, exchange_rate, amount_uyu_equivalent, paid_at, payment_date, notes,
-         created_by, created_by_name)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW()::text,(NOW() AT TIME ZONE 'America/Montevideo')::date,$12,$13,$14)`,
-      [String(venta.id), numero, caja, venta.customer_name || null, monto, moneda, tipo, metodoId, metodoNombre,
-       tc, enPesos, nota, usuario.id, usuario.nombre]
-    );
-    for (const p of pagos) {
-      await insertar(p.monto, p.moneda, p.metodo.type, String(p.metodo.id), p.metodo.name, p.tc, p.enPesos, "Venta directa");
-    }
-    // El vuelto sale del efectivo en pesos: se registra en negativo para que
-    // el arqueo espere lo que de verdad queda en la caja
-    if (vuelto > 0.009) {
-      await insertar(-vuelto, "UYU", "cash", null, "Vuelto", 1, -vuelto, `Vuelto de ${numero}`);
-    }
-
-    // Contador de la caja, sumado en la base y no desde una copia de la pantalla
-    const pesos = redondear(pagos.filter((p) => p.moneda === "UYU").reduce((s, p) => s + p.monto, 0));
-    const dolaresEnPesos = redondear(pagos.filter((p) => p.moneda === "USD").reduce((s, p) => s + p.enPesos, 0));
-    await client.query(
-      "UPDATE cash_registers SET total_uyu = COALESCE(total_uyu, 0) + $1, total_usd = COALESCE(total_usd, 0) + $2, updated_at = NOW() WHERE id::text = $3",
-      [redondear(pesos + dolaresEnPesos - vuelto), dolares, caja]
-    );
+    await registrarPagosContado(client, { venta, caja, pagos, vuelto, dolares, nota: "Venta directa", usuario });
     return venta;
   }, "Sales");
   if (id) res.status(201).json(id);
@@ -109,6 +123,83 @@ router.put("/:id/envio", async (req, res) => {
     const envio = leerEnvio({ ...(req.body || {}), activo: true });
     if (rows[0].payment_type !== "credito") envio.ship_cod = false;
     return guardarEnvio(client, rows[0].id, envio);
+  }, "Sales");
+  if (venta) res.json(venta);
+});
+
+/**
+ * POST /api/sales/:id/items — agregar productos a una venta ya hecha (el
+ * cliente pide algo más antes de que salga el envío).
+ *
+ * Suma las líneas a la misma venta (si es el mismo producto al mismo precio,
+ * suma la cantidad), descuenta el stock y recalcula el total. La etiqueta, el
+ * recibo y la garantía salen con el pedido completo.
+ * - Venta de contado: lo agregado se cobra en el momento, en la caja abierta.
+ * - Venta a crédito / contra reembolso: lo agregado queda debiendo (el monto
+ *   a cobrar de la etiqueta sube solo) o se cobra en el momento.
+ */
+router.post("/:id/items", async (req, res) => {
+  const b = req.body || {};
+  const usuario = await datosUsuario(req);
+  const venta = await enTransaccion(res, async (client) => {
+    const { rows } = await client.query("SELECT * FROM sales WHERE id::text = $1 FOR UPDATE", [req.params.id]);
+    const v = rows[0];
+    if (!v) fallar(404, "La venta no existe");
+    if (v.status === "cancelled") fallar(409, "La venta está anulada");
+    if (v.sale_type === "with_service") fallar(409, "Esta venta es de una orden de servicio: se maneja desde la orden");
+    const numero = v.sale_number;
+
+    const nuevas = await agregarGarantias(client, leerItems(b.items));
+    const agregado = redondear(nuevas.reduce((s, i) => s + i.total, 0));
+    const subAgregado = redondear(nuevas.reduce((s, i) => s + i.quantity * i.unit_price, 0));
+    let lineas = [];
+    try { lineas = JSON.parse(v.items_json || "[]"); } catch { lineas = []; }
+    for (const n of nuevas) {
+      const igual = n.product_id && !n.discount_pct && lineas.find((l) =>
+        String(l.product_id || "") === n.product_id && Number(l.unit_price) === n.unit_price && !l.discount_pct);
+      if (igual) {
+        igual.quantity = Number(igual.quantity) + n.quantity;
+        igual.total = redondear(Number(igual.total) + n.total);
+        if (n.warranty_months) igual.warranty_months = n.warranty_months;
+      } else {
+        lineas.push(n);
+      }
+    }
+    const total = redondear(Number(v.total) + agregado);
+    const subtotal = redondear(Number(v.subtotal ?? v.total) + subAgregado);
+    await client.query(
+      `UPDATE sales SET items_json = $2, items_count = $3, total = $4, subtotal = $5, discount_amount = $6, updated_at = NOW()
+       WHERE id = $1`,
+      [v.id, JSON.stringify(lineas), lineas.length, total, subtotal, redondear(subtotal - total)]
+    );
+    await descontarStock(client, nuevas, numero, `Agregado a ${numero}`);
+
+    const listaPagos = (Array.isArray(b.pagos) ? b.pagos : []).filter((p) => Number(p.amount) > 0);
+    if (v.payment_type === "credito") {
+      const cobros = [];
+      for (const p of listaPagos) cobros.push(await leerCobro(client, p, b.cash_register_id));
+      const entregado = redondear(cobros.reduce((s, c) => s + c.enPesos, 0));
+      const saldo = redondear(total - Number(v.paid_amount || 0));
+      if (entregado > saldo + 0.009) fallar(400, `El cobro supera lo que se debe ($${saldo})`);
+      for (const c of cobros) await guardarCobro(client, v, c, hoy(), `Agregado a ${numero}`, usuario);
+      await actualizarEstadoVenta(client, v.id);
+    } else {
+      const caja = await cajaAbierta(client, b.cash_register_id);
+      if (!caja) fallar(409, "No hay caja abierta: abrila para cobrar lo agregado");
+      const pagos = [];
+      for (const p of listaPagos) pagos.push(await leerMedioDePago(client, p));
+      const { pagosJson, cobrado, vuelto, dolares } = armarPagosContado(pagos, agregado);
+      await registrarPagosContado(client, { venta: v, caja, pagos, vuelto, dolares, nota: `Agregado a ${numero}`, usuario });
+      let anteriores = [];
+      try { anteriores = JSON.parse(v.payments_json || "[]"); } catch { anteriores = []; }
+      await client.query(
+        `UPDATE sales SET payments_json = $2, total_uyu = COALESCE(total_uyu, 0) + $3, total_usd = COALESCE(total_usd, 0) + $4,
+           paid_amount = $5, payment_status = 'paid', updated_at = NOW() WHERE id = $1`,
+        [v.id, JSON.stringify([...anteriores, ...pagosJson]), cobrado, dolares, total]
+      );
+    }
+    const { rows: [final] } = await client.query("SELECT * FROM sales WHERE id = $1", [v.id]);
+    return final;
   }, "Sales");
   if (venta) res.json(venta);
 });

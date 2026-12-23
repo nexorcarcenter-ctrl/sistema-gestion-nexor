@@ -3,11 +3,12 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Credito } from "@/entities/Customer";
 import { puede, rolDelToken } from "@/permissions";
 import CobroDialog from "../components/CobroDialog";
+import AgregarProductosDialog from "../components/AgregarProductosDialog";
 import { fmtPesos, estadoCobro } from "../components/creditFormat";
 import { fmtFecha } from "../components/purchaseFormat";
 import { useNavigate } from "react-router-dom";
 import { Sale } from "@/entities/Sale";
-import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag, Ban } from "lucide-react";
+import { ArrowLeft, Printer, CreditCard, User, Wallet, X, ShieldCheck, CheckCircle2, Truck, Pencil, Tag, Ban, PackagePlus } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import EtiquetaEnvio from "../components/EtiquetaEnvio";
 import EnvioForm from "../components/EnvioForm";
@@ -38,6 +39,7 @@ export default function SaleDetail() {
   const [error, setError] = useState("");
   const [editandoEnvio, setEditandoEnvio] = useState(null);
   const [anulando, setAnulando] = useState(false);
+  const [agregando, setAgregando] = useState(false);
   const [motivo, setMotivo] = useState("");
   const { data: sale, isLoading } = useQuery({ queryKey: ["sale", saleId], queryFn: () => Sale.get(saleId), enabled: !!saleId });
   const esCredito = sale?.payment_type === "credito";
@@ -70,16 +72,21 @@ export default function SaleDetail() {
   const ventaActual = { ...sale, ...(credito || {}) };
   const conEnvio = !!sale.shipping;
   const anulada = sale.status === "cancelled";
+  // El cliente pide algo más: se suma a la misma venta (no las de una orden de servicio)
+  const puedeAgregar = !anulada && sale.sale_type !== "with_service";
   const puedeAnular = !anulada && sale.sale_type !== "with_service" && puede(rolDelToken(), "anularVentas");
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="icon" onClick={() => navigate(-1)}><ArrowLeft className="h-5 w-5" /></Button>
-        <div className="flex-1">
+        <div className="flex-1 min-w-[12rem]">
           <div className="flex items-center gap-3"><h1 className="text-2xl font-bold text-slate-900">{sale.sale_number}</h1><StatusBadge status={sale.status} /></div>
           <p className="text-sm text-slate-500">{moment(sale.sale_date || sale.createdAt).format("D [de] MMMM [de] YYYY, HH:mm")}</p>
         </div>
+        {puedeAgregar && (
+          <Button variant="outline" onClick={() => setAgregando(true)}><PackagePlus className="h-4 w-4 mr-2" />Agregar productos</Button>
+        )}
         {conEnvio && (
           <Button variant="outline" onClick={() => imprimirDocumento("etiqueta", "100mm 150mm")}><Tag className="h-4 w-4 mr-2" />Imprimir etiqueta</Button>
         )}
@@ -269,6 +276,12 @@ export default function SaleDetail() {
           </div>
         </DialogContent>
       </Dialog>
+      <AgregarProductosDialog
+        venta={v}
+        abierto={agregando}
+        onClose={() => setAgregando(false)}
+        onAgregado={() => { refrescar(); ["cash-registers", "products", "stock-movements"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); }}
+      />
       {esCredito && (
         <CobroDialog
           venta={cobrando ? v : null}

@@ -58,7 +58,11 @@ const REQUIRES_CAJA = [
 
 function AuthGuard({ children }) {
   const token = localStorage.getItem("token");
-  if (!token) return <Navigate to="/login" replace />;
+  const location = useLocation();
+  // Sin sesión (ej.: el QR de la etiqueta leído con el celular): después del
+  // login vuelve a la página que se quiso abrir, no al Panel
+  const volver = location.pathname + location.search;
+  if (!token) return <Navigate to={volver === "/" ? "/login" : `/login?volver=${encodeURIComponent(volver)}`} replace />;
   return children;
 }
 

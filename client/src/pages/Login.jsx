@@ -15,7 +15,9 @@ export default function Login() {
     setLoading(true);
     try {
       await User.login(form.username, form.password);
-      window.location.href = "/";
+      // Solo rutas internas del sistema (nada de "//otro-sitio")
+      const volver = new URLSearchParams(window.location.search).get("volver") || "";
+      window.location.href = /^\/(?![\/\\])/.test(volver) ? volver : "/";
     } catch (err) {
       setError(err.message);
     } finally {

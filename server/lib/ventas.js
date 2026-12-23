@@ -171,7 +171,58 @@ async function guardarEnvio(client, ventaId, envio) {
   return rows[0];
 }
 
+// Cobros de ventas a crédito (entregas, cobros y lo agregado a un pedido)
+/**
+ * Lee un cobro y lo deja listo para guardar. Si es en efectivo exige una caja
+ * abierta; si es con otro medio la caja no hace falta.
+ */
+async function leerCobro(client, pago, cajaId) {
+  const cobro = await leerMedioDePago(client, pago);
+  cobro.caja = null;
+  if (cobro.metodo.type === "cash") {
+    if (!cajaId) fallar(409, "Para cobrar en efectivo tiene que haber una caja abierta");
+    cobro.caja = await cajaAbierta(client, cajaId);
+    if (!cobro.caja) fallar(409, "La caja no está abierta: abrila para cobrar en efectivo");
+  }
+  return cobro;
+}
+
+async function guardarCobro(client, venta, cobro, fecha, notas, usuario) {
+  const { rows: [p] } = await client.query(
+    `INSERT INTO payments (sale_id, customer_id, order_number, cash_register_id, customer_name, amount, currency,
+       payment_method, payment_method_id, payment_method_name, exchange_rate, amount_uyu_equivalent,
+       paid_at, payment_date, notes, created_by, created_by_name)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW()::text,$13,$14,$15,$16) RETURNING *`,
+    [String(venta.id), venta.customer_id, venta.sale_number, cobro.caja, venta.customer_name, cobro.monto,
+     cobro.moneda, cobro.metodo.type, String(cobro.metodo.id), cobro.metodo.name, cobro.tc, cobro.enPesos,
+     fecha, notas || null, usuario.id, usuario.nombre]
+  );
+  return p;
+}
+
+// Lo cobrado, el estado y los cobros como historial dentro de la venta
+async function actualizarEstadoVenta(client, ventaId) {
+  const { rows: [v] } = await client.query("SELECT total FROM sales WHERE id = $1", [ventaId]);
+  const { rows: cobros } = await client.query(
+    `SELECT payment_method_id AS method_id, payment_method_name AS method_name, payment_method AS type,
+            currency, amount, amount_uyu_equivalent AS amount_uyu, exchange_rate, payment_date
+     FROM payments WHERE sale_id = $1 ORDER BY payment_date, created_at`,
+    [String(ventaId)]
+  );
+  const cobrado = redondear(cobros.reduce((s, c) => s + Number(c.amount_uyu), 0));
+  const total = redondear(v.total);
+  const estado = cobrado >= total - 0.009 ? "paid" : cobrado > 0 ? "partial" : "pending";
+  const pesos = cobros.filter((c) => c.currency !== "USD").reduce((s, c) => s + Number(c.amount), 0);
+  const dolares = cobros.filter((c) => c.currency === "USD").reduce((s, c) => s + Number(c.amount), 0);
+  await client.query(
+    `UPDATE sales SET paid_amount = $1, payment_status = $2, payments_json = $3,
+       total_uyu = $4, total_usd = $5, updated_at = NOW() WHERE id = $6`,
+    [cobrado, estado, JSON.stringify(cobros), redondear(pesos), redondear(dolares), ventaId]
+  );
+}
+
 module.exports = {
+  leerCobro, guardarCobro, actualizarEstadoVenta,
   agregarGarantias, leerEnvio, guardarEnvio,
   redondear, hoy, fallar, enTransaccion, datosUsuario, siguienteNumeroVenta,
   leerItems, descontarStock, leerMedioDePago, cajaAbierta,
