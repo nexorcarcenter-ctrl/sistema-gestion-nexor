@@ -205,6 +205,132 @@ router.post("/:id/items", async (req, res) => {
 });
 
 /**
+ * POST /api/sales/:id/items/remove — sacar productos de una venta ya hecha.
+ * body: { quitar: [{ index, quantity }], devolucion: { method_id, exchange_rate }, cash_register_id }
+ *
+ * Saca las cantidades pedidas (index = posición en items_json), devuelve el
+ * stock y recalcula el total. Si ya se había cobrado más que el nuevo total,
+ * la diferencia se devuelve: queda como un pago en negativo con la forma de
+ * pago elegida (en efectivo, en la caja abierta). Para sacar todo, se anula.
+ * Como puede devolver plata, lo hacen los mismos que pueden anular.
+ */
+router.post("/:id/items/remove", async (req, res) => {
+  if (!permisos.puede(req.user?.role, "anularVentas")) {
+    return res.status(403).json({ error: "No tenés permisos para sacar productos de una venta" });
+  }
+  const b = req.body || {};
+  const usuario = await datosUsuario(req);
+  const venta = await enTransaccion(res, async (client) => {
+    const { rows } = await client.query("SELECT * FROM sales WHERE id::text = $1 FOR UPDATE", [req.params.id]);
+    const v = rows[0];
+    if (!v) fallar(404, "La venta no existe");
+    if (v.status === "cancelled") fallar(409, "La venta está anulada");
+    if (v.sale_type === "with_service") fallar(409, "Esta venta es de una orden de servicio: se maneja desde la orden");
+    const numero = v.sale_number;
+
+    let lineas = [];
+    try { lineas = JSON.parse(v.items_json || "[]"); } catch { lineas = []; }
+    const pedidos = (Array.isArray(b.quitar) ? b.quitar : [])
+      .map((q) => ({ index: parseInt(q.index, 10), quantity: Number(q.quantity) }))
+      .filter((q) => q.quantity > 0);
+    if (!pedidos.length) fallar(400, "Elegí qué sacar");
+    const quitado = new Map();
+    for (const q of pedidos) {
+      const l = lineas[q.index];
+      if (!l) fallar(400, "Ese producto ya no está en la venta");
+      if (!Number.isInteger(q.quantity)) fallar(400, "Las cantidades tienen que ser enteras");
+      quitado.set(q.index, (quitado.get(q.index) || 0) + q.quantity);
+      if (quitado.get(q.index) > Number(l.quantity)) fallar(400, `De ${l.product_name} hay ${l.quantity}`);
+    }
+
+    let menosTotal = 0, menosSubtotal = 0;
+    const devueltos = [];
+    lineas = lineas.map((l, i) => {
+      const q = quitado.get(i);
+      if (!q) return l;
+      const cant = Number(l.quantity);
+      // Proporcional: respeta el descuento por volumen que tenga la línea
+      const parte = redondear(Number(l.total) * q / cant);
+      menosTotal += parte;
+      menosSubtotal += q * Number(l.unit_price);
+      devueltos.push({ ...l, quantity: q });
+      return cant - q > 0 ? { ...l, quantity: cant - q, total: redondear(Number(l.total) - parte) } : null;
+    }).filter(Boolean);
+    if (!lineas.length) fallar(400, "Para sacar todo, anulá la venta");
+
+    const total = redondear(Number(v.total) - menosTotal);
+    const subtotal = redondear(Number(v.subtotal ?? v.total) - menosSubtotal);
+    await client.query(
+      `UPDATE sales SET items_json = $2, items_count = $3, total = $4, subtotal = $5, discount_amount = $6, updated_at = NOW()
+       WHERE id = $1`,
+      [v.id, JSON.stringify(lineas), lineas.length, total, subtotal, redondear(subtotal - total)]
+    );
+
+    // Stock de vuelta
+    for (const i of devueltos.filter((l) => l.product_id)) {
+      const { rows: pr } = await client.query(
+        "SELECT id, name, sku, stock_quantity FROM products WHERE id::text = $1 FOR UPDATE", [String(i.product_id)]
+      );
+      if (!pr[0]) continue;
+      const anterior = Number(pr[0].stock_quantity) || 0;
+      const nuevo = anterior + Number(i.quantity);
+      await client.query("UPDATE products SET stock_quantity = $1, updated_at = NOW() WHERE id = $2", [nuevo, pr[0].id]);
+      await client.query(
+        `INSERT INTO stock_movements (product_id, product_name, sku, movement_type, quantity, previous_stock, new_stock,
+           reference_type, reference_number, reason, created_at, updated_at)
+         VALUES ($1,$2,$3,'sale_return',$4,$5,$6,'sale',$7,$8,NOW(),NOW())`,
+        [pr[0].id, pr[0].name, pr[0].sku || "", Number(i.quantity), anterior, nuevo, numero, `Sacado de ${numero}`]
+      );
+    }
+
+    // ¿Hay que devolver plata? Lo cobrado de más que el nuevo total
+    const devolver = redondear(Number(v.paid_amount || 0) - total);
+    if (devolver > 0.009) {
+      const d = b.devolucion || {};
+      const { rows: m } = await client.query("SELECT id, name, type, currency FROM payment_methods WHERE id::text = $1", [String(d.method_id || "")]);
+      const metodo = m[0];
+      if (!metodo) fallar(400, `Elegí cómo se devuelven $${devolver}`);
+      const moneda = metodo.currency === "USD" ? "USD" : "UYU";
+      const tc = moneda === "USD" ? Number(d.exchange_rate) : 1;
+      if (!(tc > 0)) fallar(400, "Poné el tipo de cambio");
+      const monto = redondear(devolver / tc);
+      // De contado el contador de la caja se mueve; en efectivo la plata sale de la caja
+      const necesitaCaja = metodo.type === "cash" || v.payment_type !== "credito";
+      const caja = necesitaCaja ? await cajaAbierta(client, b.cash_register_id) : null;
+      if (necesitaCaja && !caja) fallar(409, `Abrí la caja para registrar la devolución de $${devolver}`);
+      await client.query(
+        `INSERT INTO payments (sale_id, customer_id, order_number, cash_register_id, customer_name, amount, currency,
+           payment_method, payment_method_id, payment_method_name, exchange_rate, amount_uyu_equivalent,
+           paid_at, payment_date, notes, created_by, created_by_name)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NOW()::text,(NOW() AT TIME ZONE 'America/Montevideo')::date,$13,$14,$15)`,
+        [String(v.id), v.customer_id || null, numero, caja, v.customer_name || null, -monto, moneda, metodo.type,
+         String(metodo.id), metodo.name, tc, -devolver, `Devolución por productos sacados de ${numero}`, usuario.id, usuario.nombre]
+      );
+      if (v.payment_type === "credito") {
+        await actualizarEstadoVenta(client, v.id);
+      } else {
+        const col = moneda === "USD" ? "total_usd" : "total_uyu";
+        await client.query(`UPDATE cash_registers SET ${col} = COALESCE(${col}, 0) - $1, updated_at = NOW() WHERE id::text = $2`, [monto, caja]);
+        let anteriores = [];
+        try { anteriores = JSON.parse(v.payments_json || "[]"); } catch { anteriores = []; }
+        anteriores.push({ method_id: String(metodo.id), method_name: metodo.name, type: metodo.type, currency: moneda,
+          amount: -monto, exchange_rate: tc, amount_uyu: -devolver, devolucion: true });
+        await client.query(
+          `UPDATE sales SET payments_json = $2, ${moneda === "USD" ? "total_usd" : "total_uyu"} = COALESCE(${moneda === "USD" ? "total_usd" : "total_uyu"}, 0) - $3,
+             paid_amount = $4, payment_status = 'paid', updated_at = NOW() WHERE id = $1`,
+          [v.id, JSON.stringify(anteriores), moneda === "USD" ? monto : devolver, total]
+        );
+      }
+    } else if (v.payment_type === "credito") {
+      await actualizarEstadoVenta(client, v.id);
+    }
+    const { rows: [final] } = await client.query("SELECT * FROM sales WHERE id = $1", [v.id]);
+    return final;
+  }, "Sales");
+  if (venta) res.json(venta);
+});
+
+/**
  * POST /api/sales/:id/cancel — anular una venta.
  *
  * No se borra: queda con status 'cancelled' (los reportes, la caja, Cuentas a

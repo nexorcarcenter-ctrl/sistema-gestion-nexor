@@ -18,6 +18,11 @@ export class Sale extends BaseEntity {
     return apiFetch(`/api/sales/${id}/items`, { method: "POST", body: JSON.stringify(datos) });
   }
 
+  // Sacar productos: { quitar: [{ index, quantity }], devolucion, cash_register_id }
+  static async quitarProductos(id, datos) {
+    return apiFetch(`/api/sales/${id}/items/remove`, { method: "POST", body: JSON.stringify(datos) });
+  }
+
   // Anular: devuelve el stock y deshace los cobros; la venta queda como anulada
   static async anular(id, motivo) {
     return apiFetch(`/api/sales/${id}/cancel`, { method: "POST", body: JSON.stringify({ motivo }) });

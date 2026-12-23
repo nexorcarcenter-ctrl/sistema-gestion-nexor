@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CotizacionDelDia, { useCotizacion } from "./CotizacionDelDia";
+import QuitarProductos from "./QuitarProductos";
 import { fmtPesos } from "./creditFormat";
 
 const selectClase = "w-full h-10 rounded-md border border-slate-200 bg-white px-2 text-sm";
@@ -24,7 +25,8 @@ const redondear = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * - Venta a crédito / contra reembolso: lo agregado queda debiendo (sube lo
  *   que cobra la agencia o lo que figura en Cuentas a cobrar) o se cobra ahora.
  */
-export default function AgregarProductosDialog({ venta, abierto, onClose, onAgregado }) {
+export default function AgregarProductosDialog({ venta, abierto, onClose, onAgregado, puedeQuitar = false }) {
+  const [modo, setModo] = useState("agregar");
   const { openRegister } = useCashRegister();
   const { data: productos = [] } = useQuery({ queryKey: ["products", "activos"], queryFn: () => Product.filter({ is_active: true }, "name", 500), enabled: abierto });
   const { data: metodos = [] } = useQuery({ queryKey: ["payment-methods", "activos"], queryFn: () => PaymentMethod.filter({ is_active: true }, "sort_order", 50), enabled: abierto });
@@ -39,7 +41,7 @@ export default function AgregarProductosDialog({ venta, abierto, onClose, onAgre
 
   useEffect(() => {
     if (!abierto) return;
-    setLineas([]); setBuscar(""); setError("");
+    setLineas([]); setBuscar(""); setError(""); setModo("agregar");
     setPagaAhora(!esCredito);
     setPago({ method_id: "", amount: "", exchange_rate: String(cotizacion?.venta || "") });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -99,10 +101,18 @@ export default function AgregarProductosDialog({ venta, abierto, onClose, onAgre
   return (
     <Dialog open={abierto} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>Agregar productos a {venta.sale_number}</DialogTitle></DialogHeader>
-        <p className="text-xs text-slate-500 -mt-2">
-          Se suman a esta misma venta. Después reimprimí la etiqueta{venta.shipping ? "" : " o el recibo"}: sale con el pedido completo.
+        <DialogHeader><DialogTitle>Editar productos de {venta.sale_number}</DialogTitle></DialogHeader>
+        {puedeQuitar && (
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 rounded-lg p-1">
+            {[["agregar", "Agregar"], ["quitar", "Sacar"]].map(([k, t]) => (
+              <button key={k} type="button" onClick={() => setModo(k)} className={`py-1.5 text-sm rounded-md ${modo === k ? "bg-white shadow-sm font-semibold text-slate-900" : "text-slate-500"}`}>{t}</button>
+            ))}
+          </div>
+        )}
+        <p className="text-xs text-slate-500">
+          Queda todo en esta misma venta, con el mismo número. Después reimprimí la etiqueta{venta.shipping ? "" : " o el recibo"}: sale con el pedido como quedó.
         </p>
+        {modo === "quitar" ? <QuitarProductos venta={venta} onClose={onClose} onListo={onAgregado} /> : <>
         {error && <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{error}</div>}
 
         <div className="relative">
@@ -190,6 +200,7 @@ export default function AgregarProductosDialog({ venta, abierto, onClose, onAgre
             {agregar.isPending ? "Guardando…" : `Agregar ${fmtPesos(total)}`}
           </Button>
         </div>
+        </>}
       </DialogContent>
     </Dialog>
   );

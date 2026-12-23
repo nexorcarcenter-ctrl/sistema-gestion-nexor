@@ -85,7 +85,7 @@ export default function SaleDetail() {
           <p className="text-sm text-slate-500">{moment(sale.sale_date || sale.createdAt).format("D [de] MMMM [de] YYYY, HH:mm")}</p>
         </div>
         {puedeAgregar && (
-          <Button variant="outline" onClick={() => setAgregando(true)}><PackagePlus className="h-4 w-4 mr-2" />Agregar productos</Button>
+          <Button variant="outline" onClick={() => setAgregando(true)}><PackagePlus className="h-4 w-4 mr-2" />Editar productos</Button>
         )}
         {conEnvio && (
           <Button variant="outline" onClick={() => imprimirDocumento("etiqueta", "100mm 150mm")}><Tag className="h-4 w-4 mr-2" />Imprimir etiqueta</Button>
@@ -279,6 +279,7 @@ export default function SaleDetail() {
       <AgregarProductosDialog
         venta={v}
         abierto={agregando}
+        puedeQuitar={puede(rolDelToken(), "anularVentas")}
         onClose={() => setAgregando(false)}
         onAgregado={() => { refrescar(); ["cash-registers", "products", "stock-movements"].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] })); }}
       />
